@@ -1,0 +1,1324 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The controls. What a person changes is a `shared` property, to be joined
+// both ways with the app's own (`checked <-> App.wrap`): one bound with `:`
+// loses its binding at the first click. Tab reaches them, Space or Enter
+// press them.
+
+import { Theme, TextMetrics, Pointer } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Shell, Overlay, Menus } from "shared.ui";
+
+// An option of a combo box, a segmented control or a picker: its text and
+// the value it stands for.
+export struct Opt {
+    text: string,
+    value: string,
+}
+
+// --- Texts ----------------------------------------------------------------------
+
+// Text on a whole-pixel line height (ascent and descent each rounded to
+// the pixel), so stacked labels land on whole pixels.
+export component UiText is Text {
+    shown <length> font-line: round(self.letter-sizes.ascent / 1px) * 1px + round(-self.letter-sizes.descent / 1px) * 1px;
+    color: Theme.text;
+}
+
+// A wrapping label: a size, a colour, a weight.
+// Its height whole lines of that height (the text's own is a fraction more).
+export component Label is UiText {
+    wrap: words;
+    font-size: 13px;
+    own <int> lines: max(1, round(self.wanted-height / self.font-line));
+    height: self.lines * self.font-line;
+}
+
+// A page's or a dialog's heading.
+export component Heading is UiText {
+    font-size: Theme.font-heading;
+    font-weight: 700;
+    overflow: cut-short;
+}
+
+// What explains something else: smaller, dimmer.
+export component Note is Label {
+    font-size: Theme.font-note;
+    color: Theme.text-dim;
+}
+
+// Small, bold, faint; write it `in-capitals()`.
+export component SectionLabel is UiText {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.text-faint;
+}
+
+// --- The keyboard ---------------------------------------------------------------
+
+// Gives a control the keyboard: over it all, a ring while it has it. Only Tab
+// brings it, so nobody sees a ring after a click.
+export component KeyRing is Keys {
+    given <length> corner: Theme.radius-small;
+    given <length> out: 3px;             // how far the ring is from the control
+    callback pressed();                  // Space or Enter
+    callback stepped(int);               // the arrows: -1 left or up, +1 right or down
+    given <bool> steps: false;           // whether it hears the arrows
+    tab-focuses: self.enabled;
+    click-focuses: false;
+    key-typed(e) => {
+        if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta) { return reject; }
+        if (e.text == " " || e.text == Key.Return) { root.pressed(); return accept; }
+        if (root.steps && (e.text == Key.Left || e.text == Key.Up)) { root.stepped(-1); return accept; }
+        if (root.steps && (e.text == Key.Right || e.text == Key.Low)) { root.stepped(1); return accept; }
+        reject
+    }
+    if root.has-keys: Box {
+        x: -root.out;
+        y: -root.out;
+        width: root.width + 2 * root.out;
+        height: root.height + 2 * root.out;
+        roundness: root.corner + root.out;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+// --- Buttons --------------------------------------------------------------------
+
+// A rounded button, an icon 6 px before the text; filled with the accent when
+// primary, in red when it destroys something; as wide as its text asks. With
+// a `menu` it opens that one (`Kit::on_menu`) under itself.
+export component Button is Box {
+    given <image> icon;
+    given <bool> has-icon: false;
+    given <string> text;
+    given <bool> primary: false;
+    given <bool> danger: false;
+    given <bool> enabled: true;
+    given <string> menu;
+    callback clicked();
+    own <bool> filled: root.primary || root.danger;
+    own <color> tone: root.danger ? #d13438 : Theme.accent;
+    own <color> ink: root.danger ? white : root.primary ? Theme.on-accent : Theme.text;
+    function act() {
+        if (root.menu != "") {
+            Menus.under(root.menu, "", root.window-position.x, root.window-position.y, root.width, root.height);
+        } else {
+            root.clicked();
+        }
+    }
+    own <bool> hovered: area.under-mouse && root.enabled;
+    own <length> row-w: (root.has-icon ? 22px : 0px) + TextMetrics.width(root.text, 13px, 600);
+    width: ceil((self.row-w + (Theme.compact ? 20px : 28px)) / 1px) * 1px;
+    height: Theme.compact ? 28px : 34px;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : self.height / 2;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.filled ? (area.pressed ? root.tone.deeper(15%) : root.hovered ? root.tone.lighter(8%) : root.tone)
+              : area.pressed ? Theme.border : root.hovered ? Theme.hover : Theme.surface-hi;
+    border-width: root.filled ? 0 : 1px;
+    border-color: Theme.border;
+    own <length> row-h: max(16px, label.font-line);
+    own <length> x0: round((self.width - self.row-w) / 2px) * 1px;
+    own <length> y0: round((self.height - self.row-h) / 2px) * 1px;
+    if root.has-icon: Image {
+        x: root.x0;
+        y: root.y0 + round((root.row-h - 16px) / 2px) * 1px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        recolor: root.ink;
+    }
+    label := UiText {
+        x: root.x0 + (root.has-icon ? 22px : 0px);
+        y: root.y0 + round((root.row-h - self.font-line) / 2px) * 1px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.ink;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.act(); }
+    }
+    KeyRing {
+        enabled: root.enabled;
+        corner: root.roundness;
+        pressed => { root.act(); }
+    }
+}
+
+// A glyph in a square 16 px larger, a round
+// hover; dim at rest, the text colour under the pointer, the accent when
+// active (or a colour of its own). Its `tooltip` shows under it. With a `menu`
+// it opens that one (`Kit::on_menu`) under itself.
+export component IconButton is Box {
+    given <image> icon;
+    given <length> icon-size: 18px;
+    given <bool> active: false;
+    given <bool> enabled: true;
+    given <color> tint: transparent;
+    given <string> tooltip;
+    given <angle> rotation: 0deg;
+    given <string> menu;
+    callback clicked();
+    callback right-clicked();
+    function act() {
+        Overlay.tip-owner = -1;
+        if (root.menu != "") {
+            Menus.under(root.menu, "", root.window-position.x, root.window-position.y, root.width, root.height);
+        } else {
+            root.clicked();
+        }
+    }
+    shown <bool> hovered: area.under-mouse;
+    width: icon-size + 16px;
+    height: icon-size + 16px;
+    // A disc under the pointer; with the Tile icon
+    // style a rounded square 2 px in, always there (the accent's tint when on).
+    own <bool> tile: Theme.icon-style == "tile";
+    Box {
+        x: root.tile ? 2px : 0;
+        y: root.tile ? 2px : 0;
+        width: root.width - (root.tile ? 4px : 0);
+        height: root.height - (root.tile ? 4px : 0);
+        roundness: root.tile ? round(min(self.width, self.height) / 1px * 0.3) * 1px : min(self.width, self.height) / 2;
+        background: !root.enabled ? transparent : area.pressed ? Theme.border : root.tile && root.active ? Theme.accent-soft
+            : area.under-mouse ? Theme.hover : root.tile ? Theme.surface-hi : transparent;
+    }
+    Image {
+        source: icon;
+        width: icon-size;
+        height: icon-size;
+        turn: rotation;
+        recolor: !enabled ? Theme.text-faint : tint != transparent ? tint : active ? Theme.accent : area.under-mouse ? Theme.text : Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.act(); }
+        mouse(e) => {
+            if (e.button == MouseButton.right && e.kind == MouseKind.up) { root.right-clicked(); }
+        }
+    }
+    if root.tooltip != "": Tip {
+        text: root.tooltip;
+        hot: area.under-mouse && !area.pressed;
+        after: 600ms;
+    }
+    KeyRing {
+        enabled: root.enabled;
+        out: 0px;
+        corner: root.width / 2;
+        pressed => { root.act(); }
+    }
+}
+
+// The explanation of what is under the pointer, drawn by the window over
+// everything: put it inside what it explains.
+export component Tip is Box {
+    given <string> text;
+    given <bool> hot;
+    given <duration> after: 250ms;
+    own <int> me: -1;
+    shown <bool> is-open: root.me >= 0 && Overlay.tip-owner == root.me;
+    changed hot => {
+        if (!self.hot) { root.close(); }
+    }
+    public function close() {
+        if (root.is-open) { Overlay.tip-owner = -1; }
+    }
+    public function open() {
+        if (root.me < 0) {
+            root.me = Overlay.next-owner;
+            Overlay.next-owner += 1;
+        }
+        Overlay.tip-text = root.text;
+        Overlay.tip-x = root.window-position.x;
+        Overlay.tip-y = root.window-position.y;
+        Overlay.tip-width = root.width;
+        Overlay.tip-height = root.height;
+        Overlay.tip-owner = root.me;
+    }
+    Timer {
+        interval: root.after;
+        running: root.hot && !root.is-open;
+        triggered => {
+            if (root.hot) { root.open(); }
+        }
+    }
+}
+
+// A small "i" with a long explanation: while the pointer rests on it, or
+// after a click.
+export component InfoTip is Box {
+    given <string> text;
+    width: 14px;
+    height: 14px;
+    Image {
+        width: 14px;
+        height: 14px;
+        source: Icons.info;
+        recolor: tip-area.under-mouse || tip.is-open ? Theme.text : Theme.text-faint;
+    }
+    tip-area := Touch {
+        cursor: help;
+        clicked => {
+            if (tip.is-open) { tip.close(); } else { tip.open(); }
+        }
+    }
+    tip := Tip {
+        text: root.text;
+        hot: tip-area.under-mouse;
+    }
+}
+
+// A text that opens an address or does something, in the accent.
+export component Link is UiText {
+    given <string> address;              // https:, http: or mailto:
+    callback clicked();
+    font-size: 13px;
+    color: Theme.accent;
+    Box {
+        y: parent.height - 2px;
+        height: 1px;
+        background: link-area.under-mouse ? Theme.accent : transparent;
+    }
+    function act() {
+        if (root.address != "") { Shell.open-link(root.address); }
+        root.clicked();
+    }
+    link-area := Touch {
+        cursor: pointer;
+        clicked => { root.act(); }
+    }
+    KeyRing {
+        pressed => { root.act(); }
+    }
+}
+
+// --- What is on or off, and choices -------------------------------------------------
+
+// 6 px of padding around the 38 × 22 track; the knob
+// slides, the colour follows it.
+export component Switch is Box {
+    shared <bool> checked;
+    given <bool> enabled: true;
+    callback toggled(bool);
+    width: 50px;
+    height: 34px;
+    opacity: root.enabled ? 1 : 0.5;
+    own <bool> square: Theme.radius <= 2px;
+    Box {
+        x: 6px;
+        y: (parent.height - 22px) / 2;
+        width: 38px;
+        height: 22px;
+        roundness: root.square ? 3px : 11px;
+        background: root.checked ? Theme.accent : Theme.border;
+        animate background { duration: Theme.quick; }
+        Box {
+            x: root.checked ? 38px - 16px - 3px : 3px;
+            y: 3px;
+            width: 16px;
+            height: 16px;
+            roundness: root.square ? 2px : 8px;
+            background: white;
+            animate x { duration: Theme.quick; curve: slowing; }
+        }
+    }
+    function act() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+    Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.act(); }
+    }
+    KeyRing {
+        enabled: root.enabled;
+        x: 6px;
+        y: 6px;
+        width: 38px;
+        height: 22px;
+        corner: 11px;
+        pressed => { root.act(); }
+    }
+}
+
+// An 18 px rounded square, the text 10 px after it.
+export component CheckBox is Box {
+    shared <bool> checked;
+    given <bool> enabled: true;
+    given <string> text;
+    callback toggled(bool);
+    height: max(18px, label.font-line) + 12px;
+    wanted-width: 40px + TextMetrics.width(root.text, 13px, 400) + 1px;
+    min-width: 34px;
+    opacity: root.enabled ? 1 : 0.45;
+    own <bool> hovered: area.under-mouse && root.enabled;
+    Box {
+        x: 6px;
+        y: 6px + (root.height - 12px - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        roundness: 5px;
+        background: root.checked ? Theme.accent : root.hovered ? Theme.hover : transparent;
+        border-width: root.checked ? 0 : 2px;
+        border-color: root.hovered ? Theme.text-dim : Theme.text-faint;
+        if root.checked: Image {
+            x: 2px;
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            source: Icons.check;
+            recolor: Theme.on-accent;
+        }
+    }
+    label := UiText {
+        x: 34px;
+        y: 6px + (root.height - 12px - self.font-line) / 2;
+        width: max(0px, root.width - 34px - 6px);
+        text: root.text;
+        font-size: 13px;
+        color: root.checked ? Theme.text : Theme.text-dim;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.act(); }
+    }
+    function act() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+    KeyRing {
+        enabled: root.enabled;
+        x: 6px;
+        y: 6px + (root.height - 12px - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        corner: 5px;
+        pressed => { root.act(); }
+    }
+}
+
+// A rounded field, the chevron at the right; its list
+// in a rounded card under it (above when there is no room). `current` stays the
+// owner's: `activated` says what was picked.
+export component ComboBox is Box {
+    given <[Opt]> options;
+    given <string> current;
+    given <length> preferred: 120px;
+    given <bool> enabled: true;
+    callback activated(string);
+    width: root.preferred;
+    height: Theme.compact ? 28px : Theme.spacious ? 38px : 34px;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : min(self.height / 2, Theme.radius);
+    opacity: root.enabled ? 1 : 0.5;
+    own <bool> open: popup.is-shown;
+    background: root.open ? Theme.border : area.under-mouse ? Theme.hover : Theme.surface-hi;
+    border-width: 1px;
+    border-color: Theme.border;
+    own <length> row-h: Theme.compact ? 26px : Theme.spacious ? 36px : 32px;
+    own <int> at: -1;                    // the place of the current one
+    for o[i] in root.options: UiText {
+        own <bool> chosen: o.value == root.current;
+        changed chosen => { if (self.chosen) { root.at = i; } }
+        init => { if (self.chosen) { root.at = i; } }
+        visible: self.chosen;
+        x: 12px;
+        y: round((root.height - self.font-line) / 2px) * 1px;
+        width: root.width - 12px - 30px;
+        text: o.text;
+        font-size: 13px;
+        overflow: cut-short;
+    }
+    Image {
+        x: root.width - 24px;
+        y: floor((root.height - 14px) / 2px) * 1px;
+        width: 14px;
+        height: 14px;
+        source: Icons.chevron-down;
+        recolor: Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    own <length> list-h: min(root.options.length * root.row-h + 12px, 360px);
+    popup := Popup {
+        x: 0;
+        y: root.window-position.y + root.height + 4px + root.list-h > Overlay.window-height ? -4px - root.list-h : root.height + 4px;
+        width: max(root.width, 160px);
+        height: root.list-h;
+        closes: click-outside;
+        Box {
+            roundness: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            Mover {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-height: root.options.length * root.row-h;
+                // Open at the current one.
+                content-y: -clamp(root.at * root.row-h - (self.height - root.row-h) / 2, 0px, max(0px, self.content-height - self.height));
+                for o[i] in root.options: Box {
+                    y: i * root.row-h;
+                    height: root.row-h;
+                    roundness: Theme.radius-small;
+                    background: row-area.under-mouse ? Theme.hover : transparent;
+                    UiText {
+                        x: 6px;
+                        y: round((root.row-h - self.font-line) / 2px) * 1px;
+                        width: parent.width - 12px;
+                        text: o.text;
+                        font-size: 13px;
+                        font-weight: o.value == root.current ? 600 : 400;
+                        color: o.value == root.current ? Theme.accent : Theme.text;
+                        overflow: cut-short;
+                    }
+                    row-area := Touch {
+                        cursor: pointer;
+                        // Answer first: closing the popup drops this row,
+                        // and nothing after close() runs.
+                        clicked => {
+                            root.activated(o.value);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    KeyRing {
+        enabled: root.enabled;
+        corner: root.roundness;
+        steps: true;
+        pressed => { popup.show(); }
+        stepped(by) => {
+            if (root.at + by >= 0 && root.at + by < root.options.length) {
+                root.activated(root.options[root.at + by].value);
+            }
+        }
+    }
+}
+
+// A row of buttons, the chosen one filled with the
+// accent (the text bold), 6 px apart.
+export component Segmented is Across {
+    given <[Opt]> options;
+    given <string> current;
+    callback picked(string);
+    spacing: 6px;
+    align: start;
+    for o in root.options: Box {
+        own <bool> active: o.value == root.current;
+        width: ceil(label.wanted-width / 1px) * 1px + 24px;
+        height: 30px;
+        roundness: Theme.radius-small;
+        background: self.active ? Theme.accent : seg-area.under-mouse ? Theme.hover : Theme.surface-hi;
+        border-width: 1px;
+        border-color: self.active ? Theme.accent : Theme.border;
+        label := UiText {
+            x: round((parent.width - self.wanted-width) / 2px) * 1px;
+            y: round((30px - self.font-line) / 2px) * 1px;
+            text: o.text;
+            font-size: 13px;
+            font-weight: parent.active ? 600 : 400;
+            color: parent.active ? Theme.on-accent : Theme.text;
+        }
+        seg-area := Touch {
+            cursor: pointer;
+            clicked => { root.picked(o.value); }
+        }
+        KeyRing {
+            corner: parent.roundness;
+            pressed => { root.picked(o.value); }
+        }
+    }
+}
+
+// --- Texts and numbers that are written -----------------------------------------------
+
+// A right-aligned number (fixed decimals) with a faint
+// unit, re-formatted when it loses focus.
+export component NumberField is Box {
+    given <float> value;
+    given <float> from: 0;
+    given <float> to: 100;
+    given <int> decimals: 0;            // 0 or 1
+    given <string> suffix;
+    callback edited(float);
+    width: 84px;
+    height: Theme.compact ? 26px : 32px;
+    roundness: Theme.radius-small;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: input.has-keys ? Theme.accent : Theme.border;
+    own <bool> acceptable: input.text.is-number() && input.text.as-number() >= root.from && input.text.as-number() <= root.to;
+    if root.suffix != "": unit := UiText {
+        x: root.width - 8px - self.wanted-width;
+        y: round((root.height - self.font-line) / 2px) * 1px;
+        text: root.suffix;
+        font-size: 11px;
+        color: Theme.text-faint;
+    }
+    input := Input {
+        x: 4px;
+        width: root.width - 4px - (root.suffix == "" ? 8px : TextMetrics.width(root.suffix, 11px, 400) + 14px) + 2px;
+        height: root.height;
+        align-across: right;
+        align-down: center;
+        font-family: Theme.tnum-family; // tabular figures ("tnum")
+        font-size: 13px;
+        one-line: true;
+        color: root.acceptable ? Theme.text : Theme.warn;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        text: root.format(root.value);
+        accepted => {
+            if (root.acceptable) { root.edited(clamp(self.text.as-number(), root.from, root.to)); }
+            self.text = root.format(root.value);
+            self.unfocus();
+        }
+        changed has-keys => {
+            if (!self.has-keys) {
+                if (root.acceptable) { root.edited(clamp(self.text.as-number(), root.from, root.to)); }
+                self.text = root.format(root.value);
+            }
+        }
+    }
+    pure function format(v: float) -> string {
+        return root.decimals == 0 ? round(v) : (v < 0 && round(v * 10) == 0 ? (0).with-decimals(1) : (round(v * 10) / 10).with-decimals(1));
+    }
+}
+
+// A field of one line. `text` is what it holds; `accepted` comes with Enter.
+export component TextField is Box {
+    given <string> placeholder;
+    shared <string> text;
+    given <bool> enabled: true;
+    given <bool> valid: true;             // its outline warns when it is not
+    given <bool> focus-on-create: false;  // the keyboard as soon as it is there, all selected
+    callback edited(string);
+    callback accepted(string);
+    callback cancelled();                 // Escape; the text stays
+    height: Theme.compact ? 28px : 36px;
+    wanted-width: 220px;
+    min-width: 60px;
+    roundness: Theme.radius-small;
+    opacity: root.enabled ? 1 : 0.5;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: !root.valid ? Theme.warn : input.has-keys ? Theme.accent : Theme.border;
+    // A click elsewhere in the window takes the keyboard away.
+    own <int> presses: Pointer.presses;
+    changed presses => {
+        if (input.has-keys && !root.has(Pointer.x, Pointer.y)) { input.unfocus(); }
+    }
+    pure function has(px: length, py: length) -> bool {
+        return px >= root.window-position.x && px < root.window-position.x + root.width
+            && py >= root.window-position.y && py < root.window-position.y + root.height;
+    }
+    public function take-keys() { input.focus(); input.select-all(); }
+    input := Input {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        enabled: root.enabled;
+        align-down: center;
+        font-size: Theme.font-body;
+        color: Theme.text;
+        one-line: true;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        text <-> root.text;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+        key-typed(e) => {
+            if (e.text == Key.Escape) {
+                self.unfocus();
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+        init => { if (root.focus-on-create) { root.take-keys(); } }
+    }
+    if root.text == "": Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: Theme.font-body;
+        color: Theme.text-faint;
+        align-down: center;
+        overflow: cut-short;
+    }
+}
+
+// A rounded field, the magnifier inside it,
+// a clear button while there is text; Escape clears it.
+export component SearchField is Box {
+    given <string> placeholder;
+    shared <string> text;
+    callback edited(string);
+    callback escaped();                     // Esc: cleared, the keyboard goes back
+    given <int> focus-request;        // bumped: focused, all selected (Ctrl+F)
+    changed focus-request => { input.focus(); input.select-all(); }
+    given <bool> focus-on-create;     // made by Ctrl+F while hidden
+    init => { if (root.focus-on-create) { input.focus(); } }
+    // A click elsewhere in the window takes the keyboard away (the text stays).
+    own <int> presses: Pointer.presses;
+    changed presses => {
+        if (input.has-keys && !(Pointer.x >= self.window-position.x && Pointer.x < self.window-position.x + self.width
+                && Pointer.y >= self.window-position.y && Pointer.y < self.window-position.y + self.height)) {
+            input.unfocus();
+            root.escaped();
+        }
+    }
+    height: Theme.field-height;
+    wanted-width: 240px;
+    min-width: 80px;
+    roundness: self.height / 2;
+    background: Theme.surface-hi;
+    border-width: input.has-keys ? 1.5px : 1px;
+    border-color: input.has-keys ? Theme.accent : Theme.border;
+    Image {
+        x: 12px;
+        width: 15px;
+        height: 15px;
+        source: Icons.search;
+        recolor: Theme.text-faint;
+    }
+    input := Input {
+        x: 34px;
+        width: parent.width - 34px - (root.text != "" ? 30px : 12px);
+        align-down: center;
+        font-size: Theme.font-body;
+        color: Theme.text;
+        text <-> root.text;
+        one-line: true;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        edited => { root.edited(self.text); }
+        key-typed(e) => {
+            if (e.text == Key.Escape) {
+                self.text = "";
+                root.edited("");
+                self.unfocus();
+                root.escaped();
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.text == "": Text {
+        x: 34px;
+        text: root.placeholder;
+        font-size: Theme.font-body;
+        color: Theme.text-faint;
+        align-down: center;
+        height: parent.height;
+        width: max(0px, parent.width - 34px - 12px);
+        overflow: cut-short;
+    }
+    if root.text != "": IconButton {
+        x: parent.width - self.width - 4px;
+        icon: Icons.close;
+        icon-size: 12px;
+        clicked => {
+            root.text = "";
+            root.edited("");
+        }
+    }
+}
+
+// --- Amounts ---------------------------------------------------------------------
+
+// The groove, the part done, the knob kept inside,
+// in each look of Settings › Appearance (line, pill, thick, classic, glow,
+// led, ring).
+export component SliderFace is Box {
+    given <float> shown;              // 0..1
+    given <string> look: "line";
+    given <bool> quiet;               // a dimmer fill
+    given <bool> enabled: true;
+    given <bool> active;              // hovered or dragged
+    given <bool> down;                // dragged
+    own <color> fill: !enabled ? Theme.text-faint : active ? Theme.accent : quiet ? Theme.text-dim : Theme.accent.deeper(Theme.dark ? 5% : 0%);
+    own <color> groove: Theme.text.with-opacity(Theme.dark ? 0.08 : 0.13);
+    own <length> th: look == "pill" ? 6px : look == "thick" ? 10px : look == "classic" ? 8px : look == "led" ? 10px
+                         : look == "ring" ? 3px : look == "line" && active ? 5px : 4px;
+    own <length> track-y: (root.height - th) / 2;
+    own <length> pos: shown * root.width;
+    own <length> radius: look == "classic" ? 2px : th / 2;
+    own <bool> knob: look == "pill" || look == "classic" || look == "glow" || look == "ring" || (look == "line" && active);
+    opacity: !enabled ? 0.45 : 1;
+    if root.look != "led": Box {
+        y: root.track-y;
+        height: root.th;
+        roundness: root.radius;
+        background: root.groove;
+        border-width: root.look == "classic" ? 1px : 0;
+        border-color: #000000.with-opacity(Theme.dark ? 0.45 : 0.12);
+    }
+    if root.look != "led" && root.pos > 0: Box {
+        x: 0;
+        y: root.track-y;
+        width: root.pos;
+        height: root.th;
+        roundness: root.radius;
+        background: root.look == "glow" ? @linear(90deg, root.fill.with-opacity(0.12) 0%, root.fill 100%) : root.fill;
+    }
+    // LED segments: 2 px apart, about 6 px a step.
+    if root.look == "led": Box {
+        own <int> count: max(1, floor((root.width / 1px + 2) / 6));
+        own <length> seg: (root.width - 2px * (self.count - 1)) / self.count;
+        for i in self.count: Box {
+            x: i * (parent.seg + 2px);
+            y: root.track-y;
+            width: parent.seg;
+            height: root.th;
+            roundness: 1px;
+            background: root.groove;
+            Box {
+                x: 0;
+                width: clamp(root.pos - parent.x, 0, parent.width);
+                roundness: 1px;
+                background: root.fill;
+            }
+        }
+    }
+    if root.knob && root.enabled && root.look == "classic": Box {
+        x: root.shown * (root.width - 8px);
+        y: root.height / 2 - 8px;
+        width: 8px;
+        height: 16px;
+        roundness: 2px;
+        background: Theme.surface-hi.lighter(30%);
+        border-width: 1px;
+        border-color: #000000.with-opacity(Theme.dark ? 0.5 : 0.2);
+    }
+    if root.knob && root.enabled && root.look == "ring": Box {
+        x: root.shown * (root.width - 12px);
+        y: root.height / 2 - 6px;
+        width: 12px;
+        height: 12px;
+        roundness: 6px;
+        background: Theme.bg;
+        border-width: 2px;
+        border-color: root.fill;
+    }
+    if root.knob && root.enabled && root.look == "glow": Box {
+        own <length> halo: 10px + (root.active ? 10px : 6px);
+        x: root.shown * (root.width - 10px) + 5px - self.halo / 2;
+        y: root.height / 2 - self.halo / 2;
+        width: self.halo;
+        height: self.halo;
+        roundness: self.halo / 2;
+        background: root.fill.with-opacity(0.25);
+        Box {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            roundness: 5px;
+            background: root.fill;
+        }
+    }
+    if root.knob && root.enabled && (root.look == "line" || root.look == "pill"): Box {
+        own <length> d: root.down ? 15px : 13px;
+        x: root.shown * (root.width - self.d);
+        y: root.height / 2 - self.d / 2;
+        width: self.d;
+        height: self.d;
+        roundness: self.d / 2;
+        background: Theme.dark ? white : Theme.surface;
+        border-width: Theme.dark ? 0 : 1px;
+        border-color: Theme.border;
+    }
+}
+
+// An amount between `from` and `to`, in steps of `step` (0: any). `value` stays
+// the owner's: `moved` comes while it is dragged and `released` at the end.
+export component Slider is Box {
+    given <float> value;
+    given <float> from: 0;
+    given <float> to: 1;
+    given <float> step: 0;
+    given <bool> quiet: false;        // a dimmer fill
+    given <string> look: Theme.slider-style;
+    given <bool> enabled: true;
+    callback moved(float);
+    callback released(float);
+    shown <bool> dragging: area.pressed;
+    // Where the pointer put it, shown until `value` follows (-1: none).
+    own <float> held: -1;
+    own <float> place: clamp((root.value - root.from) / max(0.000001, root.to - root.from), 0, 1);
+    own <float> shown: root.held >= 0 ? root.held : root.place;
+    changed value => { if (!area.pressed) { root.held = -1; } }
+    // What the keyboard and the wheel move it by.
+    own <float> nudge: root.step > 0 ? max(root.step, (root.to - root.from) / 100) : (root.to - root.from) / 50;
+    height: 22px;
+    wanted-width: 160px;
+    min-width: 40px;
+    SliderFace {
+        width: root.width;
+        height: root.height;
+        shown: clamp(root.shown, 0, 1);
+        look: root.look;
+        quiet: root.quiet;
+        enabled: root.enabled;
+        active: area.under-mouse || area.pressed || ring.has-keys;
+        down: area.pressed;
+    }
+    // The knob's centre stays half a knob (13 px) in from each end, so a
+    // click maps on the width less a knob.
+    pure function at(x: length) -> float {
+        return clamp((x - 6.5px) / max(1px, root.width - 13px), 0, 1);
+    }
+    // A place of the track as an amount, on its steps.
+    pure function amount(place: float) -> float {
+        return root.stepped(root.from + place * (root.to - root.from));
+    }
+    pure function stepped(v: float) -> float {
+        return clamp(root.step > 0 ? root.from + round((v - root.from) / root.step) * root.step : v, root.from, root.to);
+    }
+    function nudged(by: float) {
+        let v = root.stepped(root.value + by * root.nudge);
+        root.moved(v);
+        root.released(v);
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                root.held = root.at(self.mouse-x);
+                root.moved(root.amount(root.held));
+            } else if (e.kind == MouseKind.up && e.button == MouseButton.left && root.held >= 0) {
+                root.released(root.amount(root.held));
+                root.held = -1;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.held = root.at(self.mouse-x);
+                root.moved(root.amount(root.held));
+            }
+        }
+    }
+    ring := KeyRing {
+        enabled: root.enabled;
+        steps: true;
+        stepped(by) => { root.nudged(by); }
+    }
+}
+
+// How much of something is done, 0 to 1; below 0, it is not known: a piece
+// that comes and goes.
+export component ProgressBar is Box {
+    given <float> value: 0;
+    own <float> shown: clamp(root.value, 0, 1);
+    own <bool> unknown: root.value < 0;
+    own <float> turn-of: 0;
+    height: 6px;
+    wanted-width: 200px;
+    roundness: 3px;
+    clip: true;
+    background: Theme.text.with-opacity(Theme.dark ? 0.08 : 0.13);
+    Timer {
+        interval: 16ms;
+        running: root.unknown && root.visible;
+        triggered => { root.turn-of = mod(time-now() / 1ms, 1600) / 1600; }
+    }
+    Box {
+        x: root.unknown ? (root.turn-of * 1.4 - 0.4) * root.width : 0px;
+        width: root.unknown ? root.width * 0.4 : root.width * root.shown;
+        roundness: 3px;
+        background: Theme.accent;
+    }
+}
+
+// Something is being done and nobody knows for how long: eight dots, each
+// brighter than the one before.
+export component Spinner is Box {
+    given <length> size: 18px;
+    given <color> tint: Theme.text-dim;
+    given <bool> running: true;
+    own <int> tick: 0;
+    width: root.size;
+    height: root.size;
+    Timer {
+        interval: 80ms;
+        running: root.running && root.visible;
+        triggered => { root.tick = mod(root.tick + 1, 8); }
+    }
+    for i in 8: Box {
+        own <length> d: root.size * 0.18;
+        x: root.width / 2 + cos(i * 45deg) * (root.size - self.d) / 2 - self.d / 2;
+        y: root.height / 2 + sin(i * 45deg) * (root.size - self.d) / 2 - self.d / 2;
+        width: self.d;
+        height: self.d;
+        roundness: self.d / 2;
+        background: root.tint;
+        opacity: 0.2 + 0.8 * mod(i - root.tick - 1 + 16, 8) / 7;
+    }
+}
+
+// A short word in a rounded box: its tone at 14 % with a 35 % border, or
+// filled with it.
+export component Badge is Box {
+    given <string> text;
+    given <color> tone: Theme.text-dim;
+    given <bool> filled: false;
+    given <length> border: 1px;
+    // The most it may take: past it the text is cut short.
+    given <length> limit: 100000px;
+    height: 18px;
+    width: min(label.wanted-width + 12px, root.limit);
+    roundness: Theme.radius <= 2px ? 2px : 9px;
+    background: filled ? tone : tone.with-opacity(0.14);
+    border-width: filled ? 0 : root.border;
+    border-color: tone.with-opacity(0.35);
+    label := Text {
+        x: 6px;
+        width: root.width - 12px;
+        text: root.text;
+        overflow: cut-short;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        color: filled ? Theme.on-accent : root.tone;
+        align-down: center;
+        align-across: center;
+    }
+}
+
+// --- Groups ----------------------------------------------------------------------
+
+// A rounded surface, the icon and the title
+// (and a subtitle) at the top, the settings under it, 6 px apart.
+export component Card is Box {
+    given <string> title;
+    given <image> icon;
+    given <bool> has-icon: true;
+    given <string> subtitle;
+    background: Theme.surface;
+    roundness: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    Down {
+        padding: 16px;
+        spacing: 12px;
+        if root.title != "": Across {
+            spacing: 10px;
+            if root.has-icon: Down {
+                align: center;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    recolor: Theme.accent;
+                }
+            }
+            Down {
+                spacing: 1px;
+                align: center;
+                grow-across: 1;
+                UiText {
+                    text: root.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+                if root.subtitle != "": Label {
+                    text: root.subtitle;
+                    font-size: 12px;
+                    color: Theme.text-dim;
+                }
+            }
+        }
+        Down {
+            spacing: 6px;
+            @inside
+        }
+    }
+}
+
+// The title (an "i" 6 px after it with the
+// long text) and a description on the left, the control on the right,
+// vertically centred; half-transparent when it does not apply. For a setting
+// kept by the kit there are rows of their own (prefs.ui).
+export component Row is Box {
+    given <string> title;
+    given <string> description;
+    given <string> details;
+    given <bool> dimmed: false;
+    opacity: root.dimmed ? 0.5 : 1;
+    // A grid row as tall as the taller side; the
+    // text between two stretches (the odd pixel goes to the one
+    // above: ceil), the control centred (floor). Whole pixels.
+    own <length> row-h: max(block.wanted-height, control.wanted-height);
+    Across {
+        spacing: 16px;
+        Down {
+            grow-across: 1;
+            align: start;
+            padding-top: ceil((root.row-h - block.wanted-height) / 2px) * 1px;
+          block := Down {
+            spacing: 2px;
+            Across {
+                spacing: 6px;
+                align: start;
+                title-text := Label {
+                    text: root.title;
+                    font-weight: 500;
+                    min-width: 40px;
+                    // Disabled, the title takes the palette's disabled colour.
+                    color: root.dimmed ? Theme.text-faint : Theme.text;
+                }
+                if root.details != "": Down {
+                    padding-top: 2px;
+                    align: start;
+                    InfoTip {
+                        text: root.details;
+                    }
+                }
+            }
+            if root.description != "": Label {
+                text: root.description;
+                font-size: 12px;
+                color: Theme.text-dim;
+            }
+          }
+        }
+        Down {
+            align: start;
+            padding-top: floor((root.row-h - control.wanted-height) / 2px) * 1px;
+            control := Across {
+                align: end;
+                @inside
+            }
+        }
+    }
+}
+
+// A row of controls 8 px apart, at their own sizes.
+export component Line is Across {
+    spacing: 8px;
+    align: start;
+}
+
+// A line in the border colour, across; down when its `width` is said.
+export component Divider is Box {
+    height: 1px;
+    background: Theme.border;
+}
+
+// The tabs: a segmented track, the chosen one raised; their icons, when there
+// is room for every one of them.
+export struct TabItem {
+    id: string,
+    text: string,
+    icon: image,
+}
+
+export component TabStrip is Box {
+    given <[TabItem]> tabs;
+    given <string> current;
+    callback picked(string);
+    height: 42px;
+    roundness: Theme.radius-small + 4px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    own <int> count: max(1, root.tabs.length);
+    own <length> button-w: (self.width - 8px - (root.count - 1) * 4px) / root.count;
+    // The longest text, told by the tabs as they come.
+    own <length> longest: 0px;
+    own <bool> show-icons: root.button-w >= root.longest + 40px;
+    for tab[i] in root.tabs: Box {
+        own <bool> active: tab.id == root.current;
+        own <length> full: TextMetrics.width(tab.text, 13px, 600);
+        changed full => { root.longest = max(root.longest, self.full); }
+        init => { root.longest = max(root.longest, self.full); }
+        x: 4px + i * (root.button-w + 4px);
+        y: 4px;
+        width: root.button-w;
+        height: root.height - 8px;
+        roundness: Theme.radius-small + 1px;
+        background: self.active ? Theme.hover : tab-area.under-mouse ? Theme.text.with-opacity(0.04) : transparent;
+        border-width: self.active ? 1px : 0;
+        border-color: Theme.text.with-opacity(Theme.dark ? 0.08 : 0.12);
+        own <length> text-w: min(label.wanted-width, self.width - 12px);
+        own <length> row-w: min((root.show-icons ? 23px : 0px) + self.text-w, self.width - 12px);
+        own <length> row-h: max(root.show-icons ? 16px : 0px, label.font-line);
+        own <length> x0: round((self.width - self.row-w) / 2px) * 1px;
+        own <length> y0: round((self.height - self.row-h) / 2px) * 1px;
+        if root.show-icons: Image {
+            x: parent.x0;
+            y: parent.y0 + round((parent.row-h - 16px) / 2px) * 1px;
+            width: 16px;
+            height: 16px;
+            source: tab.icon;
+            recolor: parent.active ? Theme.accent : Theme.text-dim;
+        }
+        label := UiText {
+            x: parent.x0 + (root.show-icons ? 23px : 0px);
+            y: parent.y0 + round((parent.row-h - self.font-line) / 2px) * 1px;
+            width: parent.text-w + 1px;
+            text: tab.text;
+            font-size: 13px;
+            font-weight: parent.active ? 600 : 400;
+            color: parent.active ? Theme.text : Theme.text-dim;
+            overflow: cut-short;
+        }
+        tab-area := Touch {
+            cursor: pointer;
+            clicked => { root.picked(tab.id); }
+        }
+        KeyRing {
+            out: 0px;
+            corner: parent.roundness;
+            pressed => { root.picked(tab.id); }
+        }
+    }
+}
+
+// --- What scrolls ------------------------------------------------------------------
+
+// A pane whose content moves: with the wheel, a touchpad or a finger, never
+// by dragging it with the mouse. Its bar is an OverlayScrollBar beside it.
+export component ScrollPane is Mover {
+    shown <length> visible-width: self.width;
+    shown <length> visible-height: self.height;
+}
+
+// A list of any length: only the rows in sight exist. (By this name the
+// compiler knows it, and by these properties it places the rows.)
+export component LongList is ScrollPane {
+    reader-role: list;
+    reader-orientation: vertical;
+}
+
+// The bar over whatever scrolls: a thumb at the right edge while it scrolls
+// and a moment after, wider with a faint track under the pointer; dragged, or
+// a click on the track pages. 10 px wide.
+export component OverlayScrollBar is Box {
+    given <length> position;
+    given <length> page;
+    given <length> range;
+    // Shown while it scrolls and 900 ms after.
+    own <bool> recent;
+    own <duration> last-scroll;
+    changed position => { root.recent = true; root.last-scroll = time-now(); }
+    Timer {
+        interval: 100ms;
+        running: root.recent;
+        triggered => { if (time-now() - root.last-scroll > 900ms) { root.recent = false; } }
+    }
+    callback scroll-to(length);
+    own <bool> lit: area.under-mouse;
+    own <bool> pressed: area.pressed;
+    own <bool> shown: lit || pressed || recent;
+    own <length> track-top: 6px;
+    own <length> track-h: root.height - 12px;
+    own <float> size: max(0.05, root.page / max(1px, root.range + root.page));
+    own <length> length: max(root.track-h * root.size, 24px);
+    own <float> f: root.range > 0 ? root.position / root.range : 0;
+    own <length> thumb-w: lit || pressed ? 8px : 6px;
+    own <length> thumb-y: root.track-top + root.f * (root.track-h - root.length);
+    own <length> grab: -1px;
+    // On whole screen pixels, the thumb centred in its track: the same room
+    // on each side (one pixel narrower when the difference is odd).
+    // (Anchored at its right edge, the one that meets the window's outline
+    // or the list's frame: rounded on its own, the width could reach a
+    // pixel under the outline.)
+    own <float> x-px: root.window-position.x / 1phx;
+    own <float> track-px: round(root.width / 1phx);
+    own <length> snap: (round(root.x-px + root.width / 1phx) - root.track-px - root.x-px) * 1phx;
+    own <float> thumb-round: round(root.thumb-w / 1phx);
+    own <float> thumb-px: mod(root.track-px - root.thumb-round, 2) == 0 ? root.thumb-round : root.thumb-round - 1;
+    if root.lit || root.pressed: Box {
+        x: root.snap;
+        y: 4px;
+        width: root.track-px * 1phx;
+        height: root.height - 8px;
+        roundness: 5px;
+        background: Theme.text.with-opacity(0.07);
+    }
+    if root.shown: Box {
+        x: root.snap + (root.track-px - root.thumb-px) / 2 * 1phx;
+        y: root.thumb-y;
+        width: root.thumb-px * 1phx;
+        height: root.length;
+        roundness: self.width / 2;
+        background: root.pressed ? Theme.accent : root.lit ? Theme.text-dim : Theme.text-faint;
+    }
+    area := Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                if (self.mouse-y >= root.thumb-y && self.mouse-y < root.thumb-y + root.length) {
+                    root.grab = self.mouse-y - root.thumb-y;
+                } else {
+                    root.grab = -1px;
+                    root.scroll-to(root.position + (self.mouse-y < root.thumb-y ? -root.page : root.page));
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.grab >= 0 && root.track-h - root.length > 0) {
+                let f = clamp((self.mouse-y - root.grab - root.track-top) / (root.track-h - root.length), 0, 1);
+                root.scroll-to(f * root.range);
+            }
+        }
+        wheeled(e) => {
+            root.scroll-to(root.position - e.delta-y);
+            accept
+        }
+    }
+}
+
+// A pane with its bar: its content one under another, `spacing` apart, with
+// `margin` around.
+export component ScrollArea is Box {
+    given <length> margin: 0px;
+    given <length> spacing: 0px;
+    given <length> most: 100000px;       // the content no wider than this, centred
+    shared <length> offset <-> pane.content-y;
+    own <length> side: max(root.margin, (root.width - root.most) / 2);
+    pane := ScrollPane {
+        width: root.width;
+        height: root.height;
+        content-height: content.wanted-height;
+        content := Down {
+            width: pane.width;
+            align: start;
+            padding-left: root.side;
+            padding-right: root.side;
+            padding-top: root.margin;
+            padding-bottom: root.margin;
+            spacing: root.spacing;
+            @inside
+        }
+    }
+    OverlayScrollBar {
+        x: root.width - 10px;
+        width: 10px;
+        height: root.height;
+        position: -pane.content-y;
+        page: pane.height;
+        range: max(0px, pane.content-height - pane.height);
+        visible: pane.content-height > pane.height;
+        scroll-to(y) => { pane.content-y = -clamp(y, 0px, max(0px, pane.content-height - pane.height)); }
+    }
+}

@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What pages are made of: a page that scrolls, lists and what shows when
+// there is nothing.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Menus } from "shared.ui";
+import { UiText, Label, LongList, OverlayScrollBar, ScrollArea } from "controls.ui";
+
+// A page of cards, one under another, no wider than what reads well.
+export component ScrollPage is ScrollArea {
+    margin: Theme.page-margin;
+    spacing: 16px;
+    most: 900px;
+}
+
+// A list of any length, only the rows in sight made, with its bar:
+//     ListPane { for item in App.items: ListRow { text: item.name; } }
+export component ListPane is Box {
+    shared <length> offset <-> list.content-y;
+    list := LongList {
+        width: root.width;
+        height: root.height;
+        @inside
+    }
+    OverlayScrollBar {
+        x: root.width - 10px;
+        width: 10px;
+        height: root.height;
+        position: -list.content-y;
+        page: list.height;
+        range: max(0px, list.content-height - list.height);
+        visible: list.content-height > list.height;
+        scroll-to(y) => { list.content-y = -clamp(y, 0px, max(0px, list.content-height - list.height)); }
+    }
+}
+
+// A row: an icon, a text, what explains it under it (it makes the row
+// taller) and something at the right.
+export component ListRow is Box {
+    given <string> text;
+    given <string> detail;
+    given <string> note;
+    given <image> icon;
+    given <bool> has-icon: false;
+    given <bool> selected: false;
+    given <string> menu;                 // the menu a right click opens
+    given <string> about;                // what that menu is told
+    callback clicked();
+    callback opened();                   // a double click
+    height: root.detail != "" ? Theme.tall-row-height : Theme.row-height;
+    Box {
+        x: 6px;
+        y: 1px;
+        width: root.width - 12px;
+        height: root.height - 2px;
+        roundness: Theme.radius-small;
+        background: root.selected ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
+    }
+    area := Touch {
+        clicked => { root.clicked(); }
+        clicked-twice => { root.opened(); }
+        mouse(e) => {
+            if (root.menu != "" && e.kind == MouseKind.up && e.button == MouseButton.right) {
+                Menus.at-pointer(root.menu, root.about, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+    }
+    if root.has-icon: Image {
+        x: 18px;
+        width: 17px;
+        height: 17px;
+        source: root.icon;
+        recolor: root.selected ? Theme.accent : Theme.text-dim;
+    }
+    own <length> text-x: root.has-icon ? 45px : 18px;
+    own <length> text-w: max(0px, end.x - 12px - self.text-x);
+    own <length> block: name.font-line + (root.detail != "" ? about-text.font-line + 1px : 0px);
+    name := UiText {
+        x: root.text-x;
+        y: floor((root.height - root.block) / 2px) * 1px;
+        width: root.text-w;
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.selected ? 600 : 400;
+        overflow: cut-short;
+    }
+    about-text := UiText {
+        x: root.text-x;
+        y: name.y + name.font-line + 1px;
+        width: root.text-w;
+        visible: root.detail != "";
+        text: root.detail;
+        font-size: 11px;
+        color: Theme.text-dim;
+        overflow: cut-short;
+    }
+    note-text := UiText {
+        x: end.x - self.wanted-width - (end.width > 0px ? 10px : 0px);
+        y: floor((root.height - self.font-line) / 2px) * 1px;
+        text: root.note;
+        font-family: Theme.tnum-family;
+        font-size: 12px;
+        color: Theme.text-dim;
+    }
+    // What the app puts in the row: at its right, centred.
+    end := Across {
+        x: root.width - 18px - self.wanted-width;
+        width: self.wanted-width;
+        height: root.height;
+        spacing: 4px;
+        @inside
+    }
+}
+
+// Nothing here yet: an icon, a title, what to do; and buttons under it.
+export component EmptyState is Down {
+    given <image> icon;
+    given <string> title;
+    given <string> text;
+    align: center;
+    spacing: 10px;
+    padding: 24px;
+    Across {
+        align: center;
+        Image {
+            width: 44px;
+            height: 44px;
+            source: root.icon;
+            recolor: Theme.text-faint;
+        }
+    }
+    UiText {
+        text: root.title;
+        font-size: 15px;
+        font-weight: 600;
+        align-across: center;
+        overflow: cut-short;
+    }
+    if root.text != "": Across {
+        align: center;
+        Label {
+            width: min(380px, root.width - 48px);
+            text: root.text;
+            color: Theme.text-dim;
+            align-across: center;
+        }
+    }
+    Across {
+        align: center;
+        padding-top: 6px;
+        spacing: 8px;
+        @inside
+    }
+}

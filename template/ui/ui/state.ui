@@ -1,0 +1,7 @@
+// What the design and Rust (app/src) tell one another.
+
+export global App {
+    given <[string]> names;
+    shared <string> chosen;
+    callback add();
+}

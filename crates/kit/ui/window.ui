@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The windows: AppWindow, the app's (top bar, side panel, pages), ToolWindow,
+// a smaller one with a title bar, and FramedWindow, what both start from.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Shell, Overlay, Menus, Dialogs } from "shared.ui";
+import { WindowActions, WindowButtons, WindowOutline, ResizeGrips } from "chrome.ui";
+import { UiText, IconButton, SearchField } from "controls.ui";
+import { MenuLayer, DialogLayer, TipLayer, MessageLayer, DropLayer } from "overlay.ui";
+import { NavItem, Sidebar, Splitter } from "sidebar.ui";
+
+// A window without the system's frame: rounded corners, its outline, the
+// edges that resize it, the shortcuts every app has, and over it all the
+// menus, questions, tooltips and messages. What is put in it fills it.
+export component FramedWindow is Window {
+    shown <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+    given <color> ground: Theme.frame;
+    given <bool> decorated: false;       // the Appearance's background shows
+    given <length> message-above: 0px;
+    // A key nobody took: accept it, or reject it for the ones below. The
+    // app's own (`typed`), then the window's (`shortcut`).
+    callback typed(KeyPress) -> Heard;
+    callback shortcut(KeyPress) -> Heard;
+    frameless: true;
+    background: transparent;
+    icon: Icons.logo;
+    base-font-family: Theme.font-family;
+    base-font-size: 13px;
+
+    // The backdrop's picture is made again for a new size or theme.
+    own <bool> ground-decorated: Theme.decorated;
+    own <string> ground-style: Theme.backdrop;
+    own <color> ground-accent: Theme.accent;
+    own <color> ground-bg: Theme.bg;
+    own <bool> ground-dark: Theme.dark;
+    function repaint() { if (root.decorated) { Shell.ground-changed(); } }
+    changed ground-decorated => { root.repaint(); }
+    changed ground-style => { root.repaint(); }
+    changed ground-accent => { root.repaint(); }
+    changed ground-bg => { root.repaint(); }
+    changed ground-dark => { root.repaint(); }
+    changed width => { Overlay.window-width = self.width; root.repaint(); }
+    changed height => { Overlay.window-height = self.height; root.repaint(); }
+    init => {
+        Overlay.window-width = self.width;
+        Overlay.window-height = self.height;
+        root.repaint();
+    }
+    own <int> focus-req: Shell.focus-request;
+    changed focus-req => { keys.focus(); }
+
+    Box {
+        roundness: root.corner;
+        clip: true;
+        // The window's colour, or the decorated ground, under everything; the
+        // clip gives it the window's corners (a curve of its own too would
+        // smooth the edge twice), but it clears the lit close button's corner
+        // (WindowActions.under-close).
+        Box {
+            background: root.decorated && Theme.decorated ? transparent : root.ground;
+            radius-top-right: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+            clip: root.decorated && Theme.decorated;
+            if root.decorated && Theme.decorated: Image {
+                width: parent.width;
+                height: parent.height;
+                source: Theme.backdrop-image;
+                fitting: Fit.fill;
+            }
+        }
+        keys := Keys {
+            width: parent.width;
+            height: parent.height;
+            init => { self.focus(); }
+            key-typed(e) => {
+                if (root.typed(e) == accept) { return accept; }
+                if (root.shortcut(e) == accept) { return accept; }
+                if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift) {
+                    if (e.text == ",") { Shell.open-settings(); return accept; }
+                    if (e.text == "q" || e.text == "Q") { Shell.quit(); return accept; }
+                }
+                reject
+            }
+            @inside
+        }
+        MessageLayer { above: root.message-above; }
+        DropLayer { corner: root.corner; }
+        DialogLayer { }
+        MenuLayer { }
+        TipLayer { }
+        WindowOutline { radius: root.corner; }
+        ResizeGrips { enabled: !WindowActions.maximized; }
+    }
+}
+
+// What of a bar moves the window when dragged; a double click maximizes it.
+export component DragArea is Touch {
+    mouse(e) => {
+        if (e.kind == MouseKind.down && e.button == MouseButton.left) { WindowActions.start-move(); }
+    }
+    clicked-twice => { WindowActions.toggle-maximize(); }
+}
+
+// A 38 px bar: an icon and the title 16 px in, the window buttons.
+export component TitleBar is Box {
+    given <string> title;
+    given <image> icon: Icons.settings;
+    given <length> corner: 0px;
+    height: 38px;
+    DragArea { }
+    Image {
+        x: 16px;
+        y: 11px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        recolor: Theme.accent;
+    }
+    UiText {
+        x: 41px;
+        y: floor((38px - self.font-line) / 2px) * 1px;
+        width: max(0px, buttons.x - 12px - self.x);
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: cut-short;
+    }
+    buttons := WindowButtons {
+        corner: root.corner;
+        x: parent.width - self.wanted-width - (Theme.window-buttons == "windows" ? 0 : 8px);
+        y: Theme.window-buttons == "windows" ? 0 : 4px;
+    }
+}
+
+// A window besides the app's (`Kit::attach`): a title bar and what is put in
+// it. Escape closes it.
+export component ToolWindow is FramedWindow {
+    given <image> bar-icon: Icons.settings;
+    ground: Theme.bg;
+    min-width: 320px;
+    min-height: 200px;
+    shortcut(e) => {
+        if (e.text == Key.Escape) {
+            WindowActions.close();
+            return accept;
+        }
+        reject
+    }
+    TitleBar {
+        y: 0;
+        title: root.title;
+        icon: root.bar-icon;
+        corner: root.corner;
+    }
+    Box {
+        y: 38px;
+        height: parent.height - 38px;
+        @inside
+    }
+}
+
+// The logo and the name in two tones (Sora bold), with a faint rim around the
+// logo. The logo is the app's packaging/icons/icon.svg.
+export component Brand is Box {
+    given <length> logo: 30px;
+    width: logo + 5px + 8px + word.wanted-width;
+    height: logo + 5px;
+    for i in 3: Box {
+        own <length> w: round(root.logo / 1px * 0.9375) * 1px + (i + 1) * 2px;
+        x: (root.logo + 5px - self.w) / 2;
+        y: (root.height - self.w) / 2;
+        width: self.w;
+        height: self.w;
+        roundness: self.w * 0.32;
+        background: Theme.dark ? #0000001c : #0000000a;
+    }
+    Image {
+        x: 2.5px;
+        y: (root.height - root.logo) / 2;
+        width: root.logo;
+        height: root.logo;
+        source: Icons.logo;
+    }
+    // The baseline at height / 2 + (ascent - descent) / 2
+    // with whole-pixel ascent and descent (Sora: 0.97 / 0.29 em);
+    // a top-aligned baseline goes at the top plus the rounded ascent.
+    own <length> word-px: round(root.logo / 1px * 0.62) * 1px;
+    own <length> baseline: root.height / 2 + (round(root.word-px * 0.97 / 1px) - round(root.word-px * 0.29 / 1px)) * 1px / 2;
+    word := Across {
+        x: root.logo + 13px;
+        y: root.baseline - round(root.word-px * 0.97 / 1px) * 1px;
+        width: self.wanted-width;
+        spacing: 0;
+        Text {
+            text: Shell.mark-first;
+            font-family: "Sora";
+            font-weight: 700;
+            font-size: root.word-px;
+            color: Theme.text;
+            align-down: top;
+        }
+        Text {
+            text: Shell.mark-second;
+            font-family: "Sora";
+            font-weight: 700;
+            font-size: root.word-px;
+            color: Theme.accent;
+            align-down: top;
+        }
+    }
+}
+
+// A button of the top bar.
+export struct BarButton {
+    id: string,
+    icon: image,
+    tooltip: string,
+    active: bool,
+    menu: string,           // it opens this menu instead of being told
+}
+
+// The top bar: the logo 13 px in; the page's heading over the page; the
+// search centred over it, never over the heading or the buttons; the app's
+// buttons and the window's in the corner.
+export component TopBar is Box {
+    given <length> pages-left: 0px;
+    given <string> title;
+    given <string> subtitle;
+    given <bool> searchable: false;
+    given <string> search-placeholder;
+    shared <string> search-text;
+    given <[BarButton]> buttons;
+    given <bool> settings: false;        // the gear, when there is no side panel
+    given <length> corner: 0px;
+    callback searched(string);
+    callback button-clicked(string);
+    height: Theme.top-bar-height;
+
+    DragArea { }
+    brand := Brand {
+        logo: root.height - 18px;
+        x: 13px;
+        y: floor((root.height - self.height) / 2 / 1px) * 1px;
+    }
+    own <length> title-width: min(max(title-text.wanted-width, subtitle-text.wanted-width), 300px, max(100px, root.width * 0.3));
+    own <length> heading-x: max(root.pages-left + 29px, brand.x + brand.width + 24px);
+    own <length> text-height: title-text.wanted-height + (subtitle != "" ? subtitle-text.wanted-height : 0);
+    title-text := Text {
+        x: root.heading-x;
+        y: (root.height - root.text-height) / 2;
+        width: root.title-width;
+        text: root.title;
+        font-size: Theme.font-heading;
+        font-weight: 700;
+        color: Theme.text;
+        overflow: cut-short;
+    }
+    subtitle-text := Text {
+        x: root.heading-x;
+        y: title-text.y + title-text.wanted-height + 1px;
+        width: root.title-width;
+        text: root.subtitle;
+        visible: root.subtitle != "";
+        font-size: Theme.font-small;
+        color: Theme.text-dim;
+        overflow: cut-short;
+    }
+    window-buttons := WindowButtons {
+        corner: root.corner;
+        x: root.width - self.wanted-width - (Theme.window-buttons == "windows" ? 0 : 8px);
+        y: Theme.window-buttons == "windows" ? 0 : 4px;
+    }
+    bar := Across {
+        x: window-buttons.x - 12px - self.wanted-width;
+        y: floor((root.height - 34px) / 2 / 1px) * 1px;
+        width: self.wanted-width;
+        height: 34px;
+        spacing: 2px;
+        for b in root.buttons: IconButton {
+            icon: b.icon;
+            tooltip: b.tooltip;
+            active: b.active;
+            menu: b.menu;
+            clicked => { root.button-clicked(b.id); }
+        }
+        if root.settings: IconButton {
+            icon: Icons.settings;
+            tooltip: @say("Kit" => "Settings");
+            clicked => { Shell.open-settings(); }
+        }
+    }
+    own <length> min-x: (root.title == "" ? brand.x + brand.width : root.heading-x + root.title-width) + 24px;
+    own <length> max-x: bar.x - 12px;
+    own <length> search-width: min(440px, max-x - min-x);
+    own <length> list-centre: pages-left + 1px + (root.width - pages-left - 1px) / 2;
+    if root.searchable && root.search-width >= 120px: SearchField {
+        x: max(root.min-x, min(round((root.list-centre - root.search-width / 2) / 1px) * 1px, root.max-x - root.search-width));
+        y: (root.height - self.height) / 2;
+        width: root.search-width;
+        placeholder: root.search-placeholder;
+        text <-> root.search-text;
+        edited(t) => { root.searched(t); }
+        focus-request: Shell.search-request;
+        escaped => { Shell.focus-request += 1; }
+    }
+}
+
+// A line under the page: what is there, and something at its right.
+export component StatusBar is Box {
+    given <string> text;
+    given <string> note;
+    height: 26px;
+    background: Theme.frame-shown;
+    Box {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+    note-text := Text {
+        x: root.width - 14px - self.wanted-width;
+        height: root.height;
+        text: root.note;
+        font-size: Theme.font-small;
+        color: Theme.text-dim;
+        align-down: center;
+    }
+    Text {
+        x: 14px;
+        width: max(0px, note-text.x - 12px - self.x);
+        height: root.height;
+        text: root.text;
+        font-size: Theme.font-small;
+        color: Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+}
+
+// The app's window. What is put in it is the page: one `if Shell.page == "…"`
+// for each of `nav`.
+export component AppWindow is FramedWindow {
+    given <[NavItem]> nav;
+    given <string> nav-menu;             // a menu for a right click on them, about the page's id
+    given <string> heading: Shell.page-name;
+    given <string> subheading;
+    given <bool> searchable: false;
+    given <string> search-placeholder: @say("Kit" => "Search");
+    shared <string> search-text;
+    callback searched(string);
+    given <[BarButton]> bar-buttons;
+    callback bar-clicked(string);
+    given <string> status;               // the line at the bottom, when there is one
+    given <string> status-note;
+    own <bool> has-nav: root.nav.length > 0;
+    own <bool> has-status: root.status != "" || root.status-note != "";
+    own <length> sidebar-shown: root.has-nav ? min(Shell.sidebar-width, max(200px, root.width - 360px)) : 0px;
+    own <string> page: Shell.page;
+    changed page => { Shell.page-changed(self.page); }
+    title: Shell.name;
+    decorated: true;
+    message-above: root.has-status ? 26px : 0px;
+    min-width: 640px;
+    min-height: 420px;
+    wanted-width: 1100px;
+    wanted-height: 720px;
+    init => {
+        if (Shell.page == "" && root.nav.length > 0) { Shell.page = root.nav[0].id; }
+    }
+    shortcut(e) => {
+        if (e.modifiers.control && (e.text == "f" || e.text == "F") && root.searchable) {
+            Shell.search-request += 1;
+            return accept;
+        }
+        reject
+    }
+    Down {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0;
+        TopBar {
+            pages-left: root.sidebar-shown;
+            title: root.heading;
+            subtitle: root.subheading;
+            searchable: root.searchable;
+            search-placeholder: root.search-placeholder;
+            search-text <-> root.search-text;
+            buttons: root.bar-buttons;
+            settings: !root.has-nav;
+            corner: root.corner;
+            searched(t) => { root.searched(t); }
+            button-clicked(id) => { root.bar-clicked(id); }
+        }
+        Across {
+            grow-down: 1;
+            spacing: 0;
+            if root.has-nav: Sidebar {
+                width: root.sidebar-shown;
+                items: root.nav;
+                menu: root.nav-menu;
+            }
+            if root.has-nav: Splitter {
+                size <-> Shell.sidebar-width;
+                changed-size => { Shell.sidebar-resized(); }
+            }
+            // The pages on their panel: a rounded top-left corner.
+            Box {
+                grow-across: 1;
+                background: Theme.pane-shown;
+                radius-top-left: root.has-nav ? 14px : 0px;
+                clip: true;
+                @inside
+            }
+        }
+        if root.has-status: StatusBar {
+            text: root.status;
+            note: root.status-note;
+        }
+    }
+}

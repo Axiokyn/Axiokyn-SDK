@@ -1,0 +1,155 @@
+import {
+    ScrollPage, Card, Row, Line, Button, IconButton, Switch, CheckBox, Segmented, ComboBox, Slider, UiText,
+    TextField, NumberField, SearchField, Badge, ProgressBar, Spinner, Link, Theme, Icons,
+} from "@kit";
+import { Gallery } from "state.ui";
+
+export component ControlsPage is ScrollPage {
+    Card {
+        title: @say("Gallery" => "Buttons");
+        icon: Icons.play;
+        Row {
+            title: @say("Gallery" => "Button");
+            description: @say("Gallery" => "The primary one is what the page is for: one per page.");
+            Line {
+                Button { text: @say("Gallery" => "Cancel"); }
+                Button { text: @say("Gallery" => "Export…"); has-icon: true; icon: Icons.upload; }
+                Button { text: @say("Gallery" => "Save"); primary: true; has-icon: true; icon: Icons.save; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "It destroys something, or it cannot be used");
+            Line {
+                Button { text: @say("Gallery" => "Delete"); danger: true; has-icon: true; icon: Icons.trash; }
+                Button { text: @say("Gallery" => "Save"); enabled: false; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "Icon button");
+            details: @say("Gallery" => "Its tooltip shows after a moment. With `menu` it opens a menu under itself.");
+            Line {
+                spacing: 2px;
+                IconButton { icon: Icons.copy; tooltip: @say("Gallery" => "Copy"); }
+                IconButton { icon: Icons.heart; active: true; tooltip: @say("Gallery" => "Active"); }
+                IconButton { icon: Icons.more; menu: "more"; tooltip: @say("Gallery" => "More"); }
+                IconButton { icon: Icons.trash; enabled: false; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "Link");
+            Line { Link { text: "axiokyn.com"; address: "https://axiokyn.com"; } }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "Choices");
+        icon: Icons.check;
+        Row {
+            title: @say("Gallery" => "Switch");
+            description: @say("Gallery" => "What applies at once.");
+            Switch { checked <-> Gallery.notices; }
+        }
+        Row {
+            title: @say("Gallery" => "Check box");
+            Line { CheckBox { text: @say("Gallery" => "Remember it"); checked <-> Gallery.remember; } }
+        }
+        Row {
+            title: @say("Gallery" => "One of a few");
+            Segmented {
+                options: [
+                    { text: @say("Gallery" => "Left"), value: "left" },
+                    { text: @say("Gallery" => "Centre"), value: "centre" },
+                    { text: @say("Gallery" => "Right"), value: "right" },
+                ];
+                current: Gallery.side;
+                picked(v) => { Gallery.side = v; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "One of many");
+            ComboBox {
+                preferred: 180px;
+                options: [
+                    { text: @say("Gallery" => "Low"), value: "low" },
+                    { text: @say("Gallery" => "Medium"), value: "medium" },
+                    { text: @say("Gallery" => "High"), value: "high" },
+                    { text: @say("Gallery" => "Highest"), value: "highest" },
+                ];
+                current: Gallery.quality;
+                activated(v) => { Gallery.quality = v; }
+            }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "Amounts and texts");
+        icon: Icons.sliders;
+        Row {
+            title: @say("Gallery" => "Slider");
+            description: @say("Gallery" => "It has the look chosen in Settings › Appearance.");
+            Line {
+                spacing: 12px;
+                Slider {
+                    width: 200px;
+                    value: Gallery.volume;
+                    moved(v) => { Gallery.volume = v; }
+                }
+                UiText {
+                    width: 40px;
+                    text: round(Gallery.volume * 100) + " %";
+                    font-family: Theme.tnum-family;
+                    font-size: 12px;
+                    color: Theme.text-dim;
+                    align-across: right;
+                    align-down: center;
+                }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "Number");
+            NumberField {
+                from: 1;
+                to: 99;
+                value: Gallery.copies;
+                suffix: @say("Gallery" => "copies");
+                edited(v) => { Gallery.copies = v; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "Text");
+            TextField { width: 260px; placeholder: @say("Gallery" => "Title"); text <-> Gallery.title; }
+        }
+        Row {
+            title: @say("Gallery" => "Text that is wrong");
+            TextField { width: 260px; text: "a/b"; valid: false; }
+        }
+        Row {
+            title: @say("Gallery" => "Search");
+            SearchField { width: 260px; placeholder: @say("Gallery" => "Search"); }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "How it is going");
+        icon: Icons.clock;
+        Row {
+            title: @say("Gallery" => "Badges");
+            Line {
+                Badge { text: "FLAC"; }
+                Badge { text: @say("Gallery" => "New"); tone: Theme.accent; }
+                Badge { text: @say("Gallery" => "Done"); tone: Theme.good; }
+                Badge { text: @say("Gallery" => "Careful"); tone: Theme.warn; }
+                Badge { text: @say("Gallery" => "Failed"); tone: Theme.bad; filled: true; }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "Progress");
+            ProgressBar { width: 260px; value: Gallery.volume; }
+        }
+        Row {
+            title: @say("Gallery" => "Nobody knows for how long");
+            Line {
+                spacing: 16px;
+                Spinner { }
+                ProgressBar { width: 226px; value: -1; }
+            }
+        }
+    }
+}

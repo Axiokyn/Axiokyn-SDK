@@ -1,0 +1,57 @@
+import { ScrollPage, Card, Line, Label, Heading, Note, SectionLabel, UiText, Divider, Theme, Icons } from "@kit";
+
+component Swatch is Box {
+    given <color> tone;
+    given <string> name;
+    width: 108px;
+    height: 74px;
+    Box {
+        height: 48px;
+        y: 0;
+        roundness: Theme.radius;
+        background: root.tone;
+        border-width: 1px;
+        border-color: Theme.border;
+    }
+    UiText {
+        y: 54px;
+        text: root.name;
+        font-size: 11px;
+        color: Theme.text-dim;
+    }
+}
+
+export component TypePage is ScrollPage {
+    Card {
+        title: @say("Gallery" => "Colours");
+        icon: Icons.palette;
+        subtitle: @say("Gallery" => "Always by their name in Theme: each skin has its own.");
+        Line {
+            Swatch { name: "bg"; tone: Theme.bg; }
+            Swatch { name: "frame"; tone: Theme.frame; }
+            Swatch { name: "surface"; tone: Theme.surface; }
+            Swatch { name: "surface-hi"; tone: Theme.surface-hi; }
+            Swatch { name: "hover"; tone: Theme.hover; }
+            Swatch { name: "border"; tone: Theme.border; }
+        }
+        Line {
+            Swatch { name: "text"; tone: Theme.text; }
+            Swatch { name: "text-dim"; tone: Theme.text-dim; }
+            Swatch { name: "text-faint"; tone: Theme.text-faint; }
+            Swatch { name: "accent"; tone: Theme.accent; }
+            Swatch { name: "good"; tone: Theme.good; }
+            Swatch { name: "warn"; tone: Theme.warn; }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "Type");
+        icon: Icons.edit;
+        SectionLabel { text: "SECTIONLABEL"; }
+        Heading { text: @say("Gallery" => "Heading: a page or a dialog"); }
+        Label { text: @say("Gallery" => "Label: what is read. It wraps, and its height is a whole number of lines of whole pixels, so that what goes under it stays sharp."); }
+        Note { text: @say("Gallery" => "Note: what explains something else."); }
+        Divider { }
+        UiText { text: "0123456789  11:11  1 234,56"; font-family: Theme.tnum-family; }
+        Note { text: @say("Gallery" => "Theme.tnum-family: figures all as wide, for times and columns of numbers."); }
+    }
+}

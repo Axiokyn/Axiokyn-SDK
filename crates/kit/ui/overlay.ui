@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What shows over the window: menus, questions, the tooltip, the message and
+// the frame while files are dragged over it. FramedWindow (window.ui) has them.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Shell, Overlay, Menus, MenuEntry, Dialogs, Drops } from "shared.ui";
+import { UiText, Label, Button, TextField } from "controls.ui";
+
+// --- Menus ----------------------------------------------------------------------
+
+// Put inside anything: a right click on it opens the menu `menu`
+// (`Kit::on_menu`), told what it is about. The rest of the clicks go through.
+export component ContextArea is Touch {
+    given <string> menu;
+    given <string> about;
+    mouse(e) => {
+        if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+            Menus.at-pointer(root.menu, root.about, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+        }
+    }
+}
+
+component MenuRow is Box {
+    given <MenuEntry> entry;
+    given <bool> column;         // a column for the checks and the icons
+    given <bool> hot;
+    callback hovered();
+    callback picked();
+    height: root.entry.separator ? 9px : Theme.menu-row-height;
+    own <bool> live: root.entry.enabled && !root.entry.separator;
+    own <color> ink: !root.entry.enabled ? Theme.text-faint : root.entry.danger ? Theme.bad
+                   : root.entry.checkable && root.entry.checked ? Theme.accent : Theme.text;
+    own <length> text-x: 10px + (root.column ? 24px : 0px);
+    if root.entry.separator: Box {
+        x: 8px;
+        y: 4px;
+        width: root.width - 16px;
+        height: 1px;
+        background: Theme.border;
+    }
+    if root.hot && root.live: Box {
+        roundness: Theme.radius-small;
+        background: Theme.hover;
+    }
+    if root.entry.checkable && root.entry.checked: Image {
+        x: 11px;
+        y: round((root.height - 16px) / 2 / 1px) * 1px + 1px;
+        width: 14px;
+        height: 14px;
+        source: Icons.check;
+        recolor: Theme.accent;
+    }
+    if root.entry.has-icon && !(root.entry.checkable && root.entry.checked): Image {
+        x: 10px;
+        y: round((root.height - 16px) / 2 / 1px) * 1px;
+        width: 16px;
+        height: 16px;
+        source: root.entry.icon;
+        recolor: root.entry.enabled && !root.entry.danger ? Theme.text-dim : root.ink;
+    }
+    if root.entry.submenu: Image {
+        x: root.width - 10px - 12px;
+        y: (root.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        source: Icons.chevron-right;
+        recolor: Theme.text-dim;
+    }
+    if root.entry.hint != "": hint := Text {
+        x: root.width - 10px - self.width;
+        y: round((root.height - 16px) / 2 / 1px) * 1px;
+        width: self.wanted-width;
+        height: 16px;
+        text: root.entry.hint;
+        font-size: 11px;
+        color: Theme.text-faint;
+        align-down: center;
+    }
+    if !root.entry.separator: Text {
+        x: root.text-x;
+        y: round((root.height - 16px) / 2 / 1px) * 1px;
+        width: root.width - 10px - (root.entry.submenu ? 20px : 0px) - root.text-x;
+        height: 16px;
+        text: root.entry.text;
+        font-size: 13px;
+        font-weight: root.entry.checkable && root.entry.checked ? 600 : 400;
+        color: root.ink;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: !root.entry.separator;
+        moved => { root.hovered(); }
+        changed under-mouse => {
+            if (self.under-mouse) { root.hovered(); }
+        }
+        clicked => {
+            if (root.live) { root.picked(); }
+        }
+    }
+}
+
+// The card: the surface, a dark outline, a faint light ring inside it.
+component MenuCard is Box {
+    given <[MenuEntry]> entries;
+    given <int> hot;
+    callback pointed(int);
+    callback picked(int);
+    // Some row has a check or an icon: they all leave it room.
+    own <bool> column: false;
+    roundness: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.dark ? #000000d9 : #0000004d;
+    Box {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        roundness: max(0px, Theme.radius - 1px);
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff12 : #ffffff99;
+    }
+    // Clicks on the padding stay in the menu.
+    Touch { }
+    Down {
+        padding: 5px;
+        spacing: 0;
+        for e[i] in root.entries: MenuRow {
+            init => { if (e.checkable || e.has-icon) { root.column = true; } }
+            entry: e;
+            column: root.column;
+            hot: root.hot == i;
+            hovered => { if (root.hot != i) { root.pointed(i); } }
+            picked => { root.picked(i); }
+        }
+    }
+}
+
+export component MenuLayer is Box {
+    if Menus.open: Box {
+        // A click outside closes it (and does nothing else).
+        Touch {
+            mouse(e) => {
+                if (e.kind == MouseKind.down) { Menus.dismissed(); }
+            }
+        }
+        Keys {
+            init => { self.focus(); }
+            key-typed(e) => {
+                if (e.text == Key.Escape) { Menus.dismissed(); } else { Menus.typed(e.text); }
+                accept
+            }
+        }
+        MenuCard {
+            x: Menus.x;
+            y: Menus.y;
+            width: Menus.width;
+            height: self.wanted-height;
+            entries: Menus.items;
+            hot: Menus.sub-of >= 0 ? Menus.sub-of : Menus.hot;
+            pointed(i) => { Menus.pointed(i); }
+            picked(i) => { Menus.activated(Menus.items[i].id); }
+        }
+        if Menus.sub-of >= 0 && Menus.sub-items.length > 0: MenuCard {
+            x: Menus.sub-x;
+            y: Menus.sub-y;
+            width: Menus.sub-width;
+            height: self.wanted-height;
+            entries: Menus.sub-items;
+            hot: Menus.sub-hot;
+            pointed(i) => { Menus.sub-hot = i; }
+            picked(i) => { Menus.activated(Menus.sub-items[i].id); }
+        }
+    }
+}
+
+// --- Questions ----------------------------------------------------------------------
+
+// A card in the middle of what it is put in, dimmed behind; a click outside
+// or Escape asks to close it. For what an app asks that `Kit::ask_name`,
+// `confirm` and `alert` do not:
+//     if App.adding: Sheet { title: "…"; closed => { App.adding = false; } … }
+export component Sheet is Box {
+    given <string> title;
+    given <length> widest: 420px;
+    callback closed();
+    background: #00000073;
+    Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down) { root.closed(); }
+        }
+    }
+    Keys {
+        init => { self.focus(); }
+        key-typed(e) => {
+            if (e.text == Key.Escape) {
+                root.closed();
+                return accept;
+            }
+            reject
+        }
+        card := Box {
+            own <length> w: min(root.widest, root.width - 24px);
+            x: floor((root.width - self.w) / 2 / 1px) * 1px;
+            y: floor((root.height - self.height) / 2 / 1px) * 1px;
+            width: self.w;
+            height: body.wanted-height;
+            roundness: Theme.radius + 2px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            Touch { }
+            body := Down {
+                padding: 20px;
+                spacing: 14px;
+                if root.title != "": Label {
+                    text: root.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+                @inside
+            }
+        }
+    }
+}
+
+export component DialogLayer is Box {
+    if Dialogs.kind != "": Sheet {
+        title: Dialogs.title;
+        widest: Dialogs.kind == "name" ? 380px : 420px;
+        closed => { Dialogs.cancelled(); }
+        if Dialogs.text != "": Label {
+            text: Dialogs.text;
+            color: Theme.text-dim;
+        }
+        if Dialogs.kind == "name": TextField {
+            placeholder: Dialogs.placeholder;
+            text <-> Dialogs.value;
+            focus-on-create: true;
+            accepted => {
+                if (Dialogs.valid(Dialogs.value)) { Dialogs.accepted(Dialogs.value); }
+            }
+            cancelled => { Dialogs.cancelled(); }
+        }
+        if Dialogs.kind == "name" && Dialogs.note != "": Label {
+            text: Dialogs.note;
+            font-size: 12px;
+            color: Theme.text-dim;
+        }
+        Across {
+            spacing: 8px;
+            align: end;
+            if Dialogs.kind != "alert": Button {
+                text: @say("Kit" => "Cancel");
+                clicked => { Dialogs.cancelled(); }
+            }
+            Button {
+                text: Dialogs.accept-text;
+                primary: true;
+                danger: Dialogs.danger;
+                enabled: Dialogs.kind != "name" || Dialogs.valid(Dialogs.value);
+                clicked => { Dialogs.accepted(Dialogs.value); }
+            }
+        }
+    }
+}
+
+// --- The tooltip, the message, files dragged over ----------------------------------------
+
+export component TipLayer is Box {
+    if Overlay.tip-owner >= 0 && Overlay.tip-text != "": Box {
+        own <length> below: Overlay.tip-y + Overlay.tip-height + 6px;
+        x: round(clamp(Overlay.tip-x + Overlay.tip-width / 2 - self.width / 2, 4px, max(4px, root.width - self.width - 4px)) / 1px) * 1px;
+        y: round((self.below + self.height + 4px > root.height ? Overlay.tip-y - self.height - 6px : self.below) / 1px) * 1px;
+        width: min(tip.wanted-width + 2px, 368px) + 16px;
+        height: tip.wanted-height + 12px;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        border-width: 1px;
+        border-color: Theme.border;
+        tip := Label {
+            x: 8px;
+            y: 6px;
+            width: parent.width - 16px;
+            font-size: 12px;
+            text: Overlay.tip-text;
+        }
+    }
+}
+
+// A message: one line as wide as it needs, never wider than the window less
+// 12 px each side; past that it wraps.
+export component MessageLayer is Box {
+    given <length> above: 0px;           // what is under the page (the status bar)
+    if Shell.message != "": Box {
+        own <length> most: max(0px, root.width - 24px);
+        x: round((root.width - self.width) / 2 / 1px) * 1px;
+        y: root.height - root.above - 14px - self.height;
+        width: min(line.wanted-width + 28px, self.most);
+        height: toast.wanted-height + 16px;
+        roundness: 8px;
+        background: Theme.surface-hi;
+        border-width: 1px;
+        border-color: Theme.border;
+        // The width on one line (never shown).
+        line := Text {
+            visible: false;
+            text: Shell.message;
+            color: Theme.text;
+        }
+        toast := Text {
+            x: 14px;
+            width: parent.width - 28px;
+            text: Shell.message;
+            color: Theme.text;
+            wrap: words;
+            align-across: center;
+            align-down: center;
+        }
+    }
+}
+
+// Files dragged over the window: it dims, a rounded frame in the accent 12 px
+// in, and in its middle an arrow and what the drop will do.
+export component DropLayer is Box {
+    given <length> corner;
+    if Drops.shown: Box {
+        roundness: root.corner;
+        background: Theme.bg.with-opacity(0.82);
+        // Under it nothing takes the pointer meanwhile.
+        Touch { }
+        Box {
+            x: 12px;
+            y: 12px;
+            width: root.width - 24px;
+            height: root.height - 24px;
+            roundness: max(Theme.radius, root.corner - 12px);
+            border-width: 2px;
+            border-color: Theme.accent;
+            background: Theme.accent-soft;
+        }
+        Down {
+            x: 24px;
+            width: root.width - 48px;
+            align: center;
+            spacing: 12px;
+            Across {
+                align: center;
+                Image {
+                    width: 40px;
+                    height: 40px;
+                    source: Icons.download;
+                    recolor: Theme.accent;
+                }
+            }
+            Text {
+                text: Drops.hint;
+                font-size: 17px;
+                font-weight: 600;
+                color: Theme.text;
+                align-across: center;
+                wrap: words;
+            }
+        }
+    }
+}

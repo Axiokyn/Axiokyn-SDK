@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Axiokyn Gallery
+Comment=Every piece of the Axiokyn SDK in one window
+Comment[es]=Todas las piezas del SDK de Axiokyn en una ventana
+Exec=axiokyn-gallery %F
+TryExec=axiokyn-gallery
+Icon=com.axiokyn.Gallery
+Terminal=false
+Categories=Development;
+StartupWMClass=com.axiokyn.Gallery
+SingleMainWindow=true

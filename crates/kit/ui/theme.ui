@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The look of the windows: the colours of the skin and the sizes that follow
+// the density. Filled from Rust (glue/theme.rs) with the Appearance settings.
+
+export global Theme {
+    // Colours.
+    given <bool> dark: true;
+    given <color> bg: #0a0a0c;
+    given <color> frame: #0e0e11;       // the side panel and the bars
+    given <color> pane: #0a0a0c;        // behind the pages
+    given <color> surface: #141418;     // cards, menus
+    given <color> surface-hi: #1c1c21;  // buttons and fields
+    given <color> hover: #22222a;
+    given <color> border: #25252c;
+    given <color> text: #f4f4f6;
+    given <color> text-dim: #9b9ba5;
+    given <color> text-faint: #5d5d67;  // for what is not needed to use the app
+    given <color> accent: #8f7dff;
+    given <color> on-accent: #0a0a0c;   // what is written over the accent
+    given <color> good: #1ed760;
+    given <color> warn: #f5a524;
+    shown <color> bad: dark ? #ff6b6b : #c62828;
+    shown <color> accent-soft: accent.with-opacity(dark ? 0.16 : 0.12);
+
+    // Shapes and density.
+    given <length> radius: 8px;
+    shown <length> radius-small: max(2px, round(radius / 1px * 0.6) * 1px);
+    given <bool> compact: false;
+    given <bool> spacious: false;
+    given <bool> solid-icons: true;
+    given <string> icon-style: "solid";     // solid, line, tile
+    given <string> slider-style: "line";    // line, pill, thick, classic, glow, led, ring
+    given <string> window-buttons: "windows";
+    // Settings › Interface scale, already in every px of this run. Windows' title
+    // buttons divide by it: they measure the same in all the Axiokyn apps.
+    given <float> interface-scale: 1;
+    given <length> window-radius: 4px;
+    given <string> window-outline: "line";  // off, line, bold, highlight, accent, glow
+    // Lighter than the panels' borders on a dark theme: these hardly show
+    // against the ground.
+    shown <color> outline-line: dark ? #ffffff33 : border;
+    // The decorated ground (glue/theme.rs paints it at the window's pixels)
+    // under panels that let it through.
+    given <string> backdrop: "plain";       // plain, aurora, gradient, glow
+    given <image> backdrop-image;
+    given <color> backdrop-second: #c77dff; // the accent's hue turned
+    given <color> backdrop-third: #7d9dff;
+    shown <bool> decorated: backdrop != "" && backdrop != "plain";
+    shown <color> frame-shown: decorated ? frame.with-opacity(0.55) : frame;
+    shown <color> pane-shown: decorated ? pane.with-opacity(0.55) : pane;
+    given <string> font-family: "Inter";
+    // Figures all as wide (times, counts, columns of numbers): Inter with its
+    // tabular figures built in.
+    shown <string> tnum-family: font-family == "Inter" ? "Inter Tnum" : font-family;
+    // How long a small change takes: nothing without animations.
+    given <bool> animations: true;
+    shown <duration> quick: animations ? 140ms : 0ms;
+
+    // Sizes that follow the density (compact / comfortable / spacious).
+    shown <length> top-bar-height: compact ? 42px : spacious ? 54px : 48px;
+    shown <length> nav-height: compact ? 28px : spacious ? 42px : 36px;
+    shown <length> section-height: compact ? 26px : spacious ? 34px : 30px;
+    shown <length> control-height: compact ? 28px : spacious ? 38px : 34px;
+    shown <length> field-height: compact ? 28px : 32px;
+    shown <length> menu-row-height: compact ? 28px : spacious ? 36px : 32px;
+    shown <length> row-height: compact ? 28px : spacious ? 40px : 34px;       // a row of one line
+    shown <length> tall-row-height: compact ? 44px : spacious ? 64px : 54px;  // of two
+    shown <length> page-margin: compact ? 16px : spacious ? 28px : 22px;
+
+    // Type sizes.
+    shown <length> font-small: 11px;
+    shown <length> font-note: 12px;
+    shown <length> font-body: 13px;
+    shown <length> font-title: 15px;
+    shown <length> font-heading: 17px;
+}
+
+// Text widths with whole pixels per letter, as they are drawn, for what is as
+// wide as its text (buttons, tabs, badges). Answered from Rust.
+export global TextMetrics {
+    pure callback width(string, length, int) -> length;                 // text, size, weight
+    pure callback spaced-width(string, length, int, length) -> length;  // + letter spacing
+    pure callback tnum-width(string, length, int) -> length;            // in Theme.tnum-family
+}
+
+// The last press of a mouse button in the window, in window coordinates,
+// told once the engine has handled it: a field with the keyboard lets go of
+// it when the press was elsewhere (touch areas do not take the focus).
+export global Pointer {
+    given <length> x;
+    given <length> y;
+    given <int> presses;
+}

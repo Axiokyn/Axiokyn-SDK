@@ -1,0 +1,84 @@
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/): licenses,
+# security advisories, duplicate crates and where crates come from.
+#   cargo install cargo-deny --locked
+#   cargo deny check                 # everything
+#   cargo deny check licenses        # one section (advisories, bans, sources)
+# The SDK is GPL-3.0-or-later: every dependency's license has to be one a
+# GPL-3.0 program can include.
+
+[graph]
+# The two platforms it builds for (Linux-only and Windows-only crates both count).
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# RUSTSEC advisories: vulnerabilities fail; unmaintained crates are reported
+# for the dependencies used directly ("workspace"), not for every
+# crate deep in winit's tree.
+unmaintained = "workspace"
+yanked = "warn"
+ignore = [
+    # Unmaintained, not vulnerable. It only reads the fonts bundled in the
+    # binary (crates/kit/src/metrics.rs: widths of the texts), never
+    # a file from the user. To replace with skrifa when convenient.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads only the SDK's own bundled fonts" },
+]
+
+[licenses]
+# GPL-3.0-compatible licenses, only those the tree uses (an unused entry is a
+# warning). Others a new dependency may bring and that are fine to add:
+# MPL-2.0, LGPL-2.1-or-later, LGPL-3.0-or-later, MIT-0, OFL-1.1, Unicode-DFS-2016,
+# CC0-1.0, CDLA-Permissive-2.0, bzip2-1.0.6. Never: GPL-2.0-only, AGPL, SSPL, proprietary.
+allow = [
+    "GPL-3.0-or-later",
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.8
+exceptions = [
+]
+
+[licenses.private]
+# The SDK's own crates (and the patched vendor/ copies) are path
+# dependencies: their licenses are checked like any other.
+ignore = false
+registries = [
+]
+
+[bans]
+# Two versions of one crate are common in a GUI stack (windows-sys, bitflags…):
+# reported, not fatal.
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = [
+]
+deny = [
+]
+skip = [
+]
+skip-tree = [
+]
+
+[sources]
+# crates.io only; vendor/ holds the patched copies as path dependencies
+# ([patch.crates-io] in Cargo.toml), which need no entry here.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

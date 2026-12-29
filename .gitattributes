@@ -1,0 +1,5 @@
+# The same bytes on every checkout: no CRLF on Windows (git's autocrlf).
+# The design's compiler reads the .po files.
+* -text
+# The design's files (docs/gui.md), not Qt's.
+*.ui linguist-detectable=false

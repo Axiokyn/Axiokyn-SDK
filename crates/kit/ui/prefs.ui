@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Rows of a settings page that keep themselves: each shows the setting of its
+// `key` ("group/name") and stores what is chosen. What it is until someone
+// changes it is said in `AppInfo::defaults`. Rust hears of it in
+// `Kit::on_setting`.
+
+import { Theme } from "theme.ui";
+import { Prefs } from "shared.ui";
+import { Opt, Row, Line, Switch, ComboBox, Segmented, Slider, NumberField, TextField, UiText } from "controls.ui";
+
+export component SwitchRow is Row {
+    given <string> key;
+    given <bool> enabled: true;
+    own <bool> value: Prefs.flag(root.key);
+    changed value => { knob.checked = self.value; }
+    dimmed: !root.enabled;
+    knob := Switch {
+        enabled: root.enabled;
+        checked: Prefs.flag(root.key);
+        toggled(on) => { Prefs.set-flag(root.key, on); }
+    }
+}
+
+// One of a few: buttons side by side.
+export component ChoiceRow is Row {
+    given <string> key;
+    given <[Opt]> options;
+    Segmented {
+        options: root.options;
+        current: Prefs.text(root.key);
+        picked(v) => { Prefs.set-text(root.key, v); }
+    }
+}
+
+// One of many: a list that opens.
+export component ComboRow is Row {
+    given <string> key;
+    given <[Opt]> options;
+    given <length> preferred: 220px;
+    given <bool> enabled: true;
+    dimmed: !root.enabled;
+    ComboBox {
+        enabled: root.enabled;
+        preferred: root.preferred;
+        options: root.options;
+        current: Prefs.text(root.key);
+        activated(v) => { Prefs.set-text(root.key, v); }
+    }
+}
+
+export component SliderRow is Row {
+    given <string> key;
+    given <float> from: 0;
+    given <float> to: 100;
+    given <float> step: 1;
+    given <string> suffix;
+    own <float> value: Prefs.number(root.key);
+    Line {
+        spacing: 12px;
+        Slider {
+            width: 180px;
+            from: root.from;
+            to: root.to;
+            step: root.step;
+            value: root.value;
+            moved(v) => { Prefs.set-number(root.key, v); }
+        }
+        // As wide as its longest, so the slider does not move with it.
+        UiText {
+            width: 52px;
+            text: (root.step >= 1 ? round(root.value) : (round(root.value * 10) / 10).with-decimals(1)) + root.suffix;
+            font-family: Theme.tnum-family;
+            font-size: 12px;
+            color: Theme.text-dim;
+            align-across: right;
+            align-down: center;
+        }
+    }
+}
+
+export component NumberRow is Row {
+    given <string> key;
+    given <float> from: 0;
+    given <float> to: 100;
+    given <int> decimals: 0;
+    given <string> suffix;
+    NumberField {
+        from: root.from;
+        to: root.to;
+        decimals: root.decimals;
+        suffix: root.suffix;
+        value: Prefs.number(root.key);
+        edited(v) => { Prefs.set-number(root.key, v); }
+    }
+}
+
+export component TextRow is Row {
+    given <string> key;
+    given <string> placeholder;
+    given <length> preferred: 220px;
+    own <string> value: Prefs.text(root.key);
+    changed value => { field.text = self.value; }
+    field := TextField {
+        width: root.preferred;
+        placeholder: root.placeholder;
+        text: Prefs.text(root.key);
+        edited(t) => { Prefs.set-text(root.key, t); }
+    }
+}

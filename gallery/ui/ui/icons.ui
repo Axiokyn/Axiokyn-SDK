@@ -1,0 +1,116 @@
+// Made by tools/icons.py. Not to be edited by hand.
+
+import { ScrollArea, UiText, Theme, Icons } from "@kit";
+
+struct Named {
+    name: string,
+    icon: image,
+}
+
+export component IconsPage is ScrollArea {
+    margin: Theme.page-margin;
+    own <[Named]> all: [
+        { name: "arrow-left", icon: Icons.arrow-left },
+        { name: "arrow-right", icon: Icons.arrow-right },
+        { name: "arrow-up", icon: Icons.arrow-up },
+        { name: "back", icon: Icons.back },
+        { name: "bell", icon: Icons.bell },
+        { name: "breeze-close", icon: Icons.breeze-close },
+        { name: "breeze-max", icon: Icons.breeze-max },
+        { name: "breeze-min", icon: Icons.breeze-min },
+        { name: "breeze-restore", icon: Icons.breeze-restore },
+        { name: "calendar", icon: Icons.calendar },
+        { name: "check", icon: Icons.check },
+        { name: "chevron-down", icon: Icons.chevron-down },
+        { name: "chevron-right", icon: Icons.chevron-right },
+        { name: "chevron-up", icon: Icons.chevron-up },
+        { name: "clock", icon: Icons.clock },
+        { name: "close", icon: Icons.close },
+        { name: "contrast", icon: Icons.contrast },
+        { name: "copy", icon: Icons.copy },
+        { name: "download", icon: Icons.download },
+        { name: "edit", icon: Icons.edit },
+        { name: "expand", icon: Icons.expand },
+        { name: "external", icon: Icons.external },
+        { name: "eye", icon: Icons.eye },
+        { name: "eye-off", icon: Icons.eye-off },
+        { name: "file", icon: Icons.file },
+        { name: "file-plus", icon: Icons.file-plus },
+        { name: "folder", icon: Icons.folder },
+        { name: "folder-plus", icon: Icons.folder-plus },
+        { name: "globe", icon: Icons.globe },
+        { name: "grid", icon: Icons.grid },
+        { name: "heart", icon: Icons.heart },
+        { name: "heart-empty", icon: Icons.heart-empty },
+        { name: "heart-filled", icon: Icons.heart-filled },
+        { name: "home", icon: Icons.home },
+        { name: "image", icon: Icons.image },
+        { name: "info", icon: Icons.info },
+        { name: "keyboard", icon: Icons.keyboard },
+        { name: "list", icon: Icons.list },
+        { name: "locate", icon: Icons.locate },
+        { name: "lock", icon: Icons.lock },
+        { name: "menu", icon: Icons.menu },
+        { name: "minus", icon: Icons.minus },
+        { name: "monitor", icon: Icons.monitor },
+        { name: "more", icon: Icons.more },
+        { name: "palette", icon: Icons.palette },
+        { name: "pause", icon: Icons.pause },
+        { name: "pin", icon: Icons.pin },
+        { name: "play", icon: Icons.play },
+        { name: "plus", icon: Icons.plus },
+        { name: "quit", icon: Icons.quit },
+        { name: "redo", icon: Icons.redo },
+        { name: "refresh", icon: Icons.refresh },
+        { name: "save", icon: Icons.save },
+        { name: "search", icon: Icons.search },
+        { name: "settings", icon: Icons.settings },
+        { name: "sliders", icon: Icons.sliders },
+        { name: "sort", icon: Icons.sort },
+        { name: "speaker", icon: Icons.speaker },
+        { name: "star", icon: Icons.star },
+        { name: "stop", icon: Icons.stop },
+        { name: "tag", icon: Icons.tag },
+        { name: "terminal", icon: Icons.terminal },
+        { name: "trash", icon: Icons.trash },
+        { name: "undo", icon: Icons.undo },
+        { name: "upload", icon: Icons.upload },
+        { name: "user", icon: Icons.user },
+        { name: "volume", icon: Icons.volume },
+        { name: "volume-low", icon: Icons.volume-low },
+        { name: "volume-mute", icon: Icons.volume-mute },
+        { name: "warning", icon: Icons.warning },
+        { name: "win-max", icon: Icons.win-max },
+        { name: "win-min", icon: Icons.win-min },
+        { name: "win-restore", icon: Icons.win-restore },
+    ];
+    grid := Box {
+        own <int> columns: max(1, floor(self.width / 112px));
+        own <length> cell: self.width / self.columns;
+        height: ceil(root.all.length / self.columns) * 84px;
+        for x[i] in root.all: Box {
+            x: round(mod(i, grid.columns) * grid.cell / 1px) * 1px;
+            y: floor(i / grid.columns) * 84px;
+            width: grid.cell;
+            height: 84px;
+            Image {
+                x: floor((parent.width - 24px) / 2px) * 1px;
+                y: 18px;
+                width: 24px;
+                height: 24px;
+                source: x.icon;
+                recolor: Theme.text;
+            }
+            UiText {
+                x: 4px;
+                y: 54px;
+                width: parent.width - 8px;
+                text: x.name;
+                font-size: 11px;
+                color: Theme.text-dim;
+                align-across: center;
+                overflow: cut-short;
+            }
+        }
+    }
+}

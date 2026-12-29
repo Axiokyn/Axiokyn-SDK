@@ -1,0 +1,47 @@
+// The gallery: every piece of the kit, to see it, to try it and to copy how it
+// is used. Each page is a file.
+
+import { AppWindow, Shell, Icons } from "@kit";
+import { Gallery, Document } from "state.ui";
+import { ControlsPage } from "controls.ui";
+import { ListsPage } from "lists.ui";
+import { MenusPage } from "menus.ui";
+import { TypePage } from "type.ui";
+import { IconsPage } from "icons.ui";
+import { SettingsWindow } from "settings.ui";
+
+export { Gallery, Document, SettingsWindow }
+
+export component MainWindow is AppWindow {
+    nav: [
+        { id: "controls", text: @say("Gallery" => "Controls"), icon: Icons.sliders, section: @say("Gallery" => "Pieces") },
+        { id: "lists", text: @say("Gallery" => "Lists"), icon: Icons.list, badge: Gallery.items.length },
+        { id: "menus", text: @say("Gallery" => "Menus and dialogs"), icon: Icons.menu },
+        { id: "type", text: @say("Gallery" => "Colours and type"), icon: Icons.palette, section: @say("Gallery" => "Style") },
+        { id: "icons", text: @say("Gallery" => "Icons"), icon: Icons.star },
+    ];
+    // Only where there is something to look for.
+    searchable: Shell.page == "lists";
+    search-text <-> Gallery.search;
+    searched(t) => { Gallery.searched(t); }
+    bar-buttons: [
+        { id: "undo", icon: Icons.undo, tooltip: @say("Gallery" => "Undo") },
+        { id: "more", icon: Icons.more, tooltip: @say("Gallery" => "More"), menu: "more" },
+    ];
+    bar-clicked(id) => { Gallery.bar-clicked(id); }
+    status: Shell.page == "lists" ? Gallery.status : "";
+    status-note: Shell.page == "lists" ? @say("Gallery" => "Right click a row for its menu") : "";
+    typed(e) => {
+        if (e.modifiers.control && (e.text == "n" || e.text == "N")) {
+            Gallery.bar-clicked("new");
+            return accept;
+        }
+        reject
+    }
+
+    if Shell.page == "controls": ControlsPage { }
+    if Shell.page == "lists": ListsPage { }
+    if Shell.page == "menus": MenusPage { }
+    if Shell.page == "type": TypePage { }
+    if Shell.page == "icons": IconsPage { }
+}

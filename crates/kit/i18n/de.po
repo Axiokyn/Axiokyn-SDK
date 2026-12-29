@@ -1,0 +1,439 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "Kit"
+msgid "Appearance"
+msgstr "Darstellung"
+
+msgctxt "Kit"
+msgid "Theme"
+msgstr "Design"
+
+msgctxt "Kit"
+msgid "Accent colour"
+msgstr "Akzentfarbe"
+
+msgctxt "Kit"
+msgid "Icon style"
+msgstr "Symbolstil"
+
+msgctxt "Kit"
+msgid "Solid"
+msgstr "Gefüllt"
+
+msgctxt "Kit"
+msgid "Line"
+msgstr "Linie"
+
+msgctxt "Kit"
+msgid "Tile"
+msgstr "Kachel"
+
+msgctxt "Kit"
+msgid "Sliders"
+msgstr "Schieberegler"
+
+msgctxt "Kit"
+msgid "Pill"
+msgstr "Pille"
+
+msgctxt "Kit"
+msgid "Thick"
+msgstr "Dick"
+
+msgctxt "Kit"
+msgid "Classic"
+msgstr "Klassisch"
+
+msgctxt "Kit"
+msgid "Glow"
+msgstr "Schein"
+
+msgctxt "Kit"
+msgid "Ring"
+msgstr "Ring"
+
+msgctxt "Kit"
+msgid "Window"
+msgstr "Fenster"
+
+msgctxt "Kit"
+msgid "Window buttons"
+msgstr "Fensterknöpfe"
+
+msgctxt "Kit"
+msgid "Minimal"
+msgstr "Minimal"
+
+msgctxt "Kit"
+msgid "Window corners"
+msgstr "Fensterecken"
+
+msgctxt "Kit"
+msgid "Square"
+msgstr "Eckig"
+
+msgctxt "Kit"
+msgid "Small"
+msgstr "Klein"
+
+msgctxt "Kit"
+msgid "Rounded"
+msgstr "Abgerundet"
+
+msgctxt "Kit"
+msgid "Large"
+msgstr "Groß"
+
+msgctxt "Kit"
+msgid "Extra large"
+msgstr "Sehr groß"
+
+msgctxt "Kit"
+msgid "Window outline"
+msgstr "Fensterrand"
+
+msgctxt "Kit"
+msgid "Off"
+msgstr "Aus"
+
+msgctxt "Kit"
+msgid "Bold"
+msgstr "Kräftig"
+
+msgctxt "Kit"
+msgid "Highlight"
+msgstr "Glanz"
+
+msgctxt "Kit"
+msgid "Accent"
+msgstr "Akzent"
+
+msgctxt "Kit"
+msgid "Background"
+msgstr "Hintergrund"
+
+msgctxt "Kit"
+msgid "Plain"
+msgstr "Einfarbig"
+
+msgctxt "Kit"
+msgid "Aurora"
+msgstr "Aurora"
+
+msgctxt "Kit"
+msgid "Gradient"
+msgstr "Verlauf"
+
+msgctxt "Kit"
+msgid "Layout"
+msgstr "Anordnung"
+
+msgctxt "Kit"
+msgid "Interface density"
+msgstr "Dichte der Oberfläche"
+
+msgctxt "Kit"
+msgid "Spacious"
+msgstr "Großzügig"
+
+msgctxt "Kit"
+msgid "Comfortable"
+msgstr "Komfortabel"
+
+msgctxt "Kit"
+msgid "Compact"
+msgstr "Kompakt"
+
+msgctxt "Kit"
+msgid "Animations"
+msgstr "Animationen"
+
+msgctxt "Kit"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "Kit"
+msgid "General"
+msgstr "Allgemein"
+
+msgctxt "Kit"
+msgid "About"
+msgstr "Über"
+
+msgctxt "Kit"
+msgid "Restart now"
+msgstr "Jetzt neu starten"
+
+msgctxt "Kit"
+msgid "Interface language"
+msgstr "Sprache der Oberfläche"
+
+msgctxt "Kit"
+msgid "Needs a restart."
+msgstr "Erfordert einen Neustart."
+
+msgctxt "Kit"
+msgid "Font"
+msgstr "Schriftart"
+
+msgctxt "Kit"
+msgid "Interface scale"
+msgstr "Oberflächenskalierung"
+
+msgctxt "Kit"
+msgid "Close to tray"
+msgstr "In den Infobereich schließen"
+
+msgctxt "Kit"
+msgid "Closing the window leaves the app running, with its icon in the panel."
+msgstr "Beim Schließen des Fensters läuft die Anwendung weiter, mit ihrem Symbol in der Leiste."
+
+msgctxt "Kit"
+msgid "Restore defaults"
+msgstr "Standardwerte wiederherstellen"
+
+msgctxt "Kit"
+msgid "Every setting goes back to how it was when the app was installed."
+msgstr "Alle Einstellungen werden wieder so, wie sie bei der Installation waren."
+
+msgctxt "Kit"
+msgid "Restore…"
+msgstr "Zurücksetzen…"
+
+msgctxt "Kit"
+msgid "Version {0}"
+msgstr "Version {0}"
+
+msgctxt "Kit"
+msgid "Licence: {0}"
+msgstr "Lizenz: {0}"
+
+msgctxt "Kit"
+msgid "Website"
+msgstr "Website"
+
+msgctxt "Kit"
+msgid "Source code"
+msgstr "Quellcode"
+
+msgctxt "Kit"
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgctxt "Skins"
+msgid "Deep black · violet"
+msgstr "Tiefschwarz · Violett"
+
+msgctxt "Skins"
+msgid "Paper · violet"
+msgstr "Papier · Violett"
+
+msgctxt "Skins"
+msgid "Deep black · green"
+msgstr "Tiefschwarz · Grün"
+
+msgctxt "Skins"
+msgid "Charcoal · green"
+msgstr "Anthrazit · grün"
+
+msgctxt "Skins"
+msgid "Bright · blue"
+msgstr "Hell · blau"
+
+msgctxt "Skins"
+msgid "Dark grey · blue"
+msgstr "Dunkelgrau · blau"
+
+msgctxt "Skins"
+msgid "Dark · red"
+msgstr "Dunkel · rot"
+
+msgctxt "Skins"
+msgid "Soft grey"
+msgstr "Sanftes Grau"
+
+msgctxt "Skins"
+msgid "Cool blue-grey"
+msgstr "Kühles Blaugrau"
+
+msgctxt "Skins"
+msgid "Ink · violet"
+msgstr "Tinte · violett"
+
+msgctxt "Skins"
+msgid "Warm light"
+msgstr "Warmes Hell"
+
+msgctxt "Skins"
+msgid "True black · amber"
+msgstr "Reines Schwarz · Bernstein"
+
+msgctxt "Skins"
+msgid "Muted plum · rose"
+msgstr "Gedämpfte Pflaume · Rosé"
+
+msgctxt "Skins"
+msgid "Compact desktop"
+msgstr "Kompakter Desktop"
+
+msgctxt "Skins"
+msgid "Navy · cyan"
+msgstr "Marineblau · Cyan"
+
+msgctxt "Skins"
+msgid "Deep green · moss"
+msgstr "Tiefgrün · Moos"
+
+msgctxt "Skins"
+msgid "Warm dark · orange"
+msgstr "Warmes Dunkel · Orange"
+
+msgctxt "Skins"
+msgid "Coffee · cream"
+msgstr "Kaffee · Creme"
+
+msgctxt "Skins"
+msgid "Night · violet & mint"
+msgstr "Nacht · Violett & Mint"
+
+msgctxt "Skins"
+msgid "Synth night · magenta"
+msgstr "Synth-Nacht · Magenta"
+
+msgctxt "Skins"
+msgid "Light · pink"
+msgstr "Hell · rosa"
+
+msgctxt "Skins"
+msgid "Light · warm beige"
+msgstr "Hell · warmes Beige"
+
+msgctxt "Skins"
+msgid "Light · violet"
+msgstr "Hell · violett"
+
+msgctxt "Skins"
+msgid "Light · icy blue"
+msgstr "Hell · eisblau"
+
+msgctxt "Skins"
+msgid "High contrast · light"
+msgstr "Hoher Kontrast · hell"
+
+msgctxt "Skins"
+msgid "High contrast · dark"
+msgstr "Hoher Kontrast · dunkel"
+
+msgctxt "Skins"
+msgid "Editor dark · blue"
+msgstr "Editor dunkel · Blau"
+
+msgctxt "Skins"
+msgid "Editor light · blue"
+msgstr "Editor hell · Blau"
+
+msgctxt "Skins"
+msgid "IDE dark · orange"
+msgstr "IDE dunkel · Orange"
+
+msgctxt "Skins"
+msgid "IDE dark · cobalt"
+msgstr "IDE dunkel · Kobalt"
+
+msgctxt "Skins"
+msgid "Arctic night · frost"
+msgstr "Arktische Nacht · Frost"
+
+msgctxt "Skins"
+msgid "Night · purple & pink"
+msgstr "Nacht · Lila & Pink"
+
+msgctxt "Skins"
+msgid "Olive night · lime"
+msgstr "Olivnacht · Limette"
+
+msgctxt "Skins"
+msgid "Deep teal · blue"
+msgstr "Dunkles Petrol · Blau"
+
+msgctxt "Skins"
+msgid "Warm light · blue"
+msgstr "Warm hell · Blau"
+
+msgctxt "Skins"
+msgid "Retro brown · amber"
+msgstr "Retrobraun · Bernstein"
+
+msgctxt "Skins"
+msgid "City night · periwinkle"
+msgstr "Stadtnacht · Immergrün"
+
+msgctxt "Skins"
+msgid "Soft night · lilac"
+msgstr "Sanfte Nacht · Flieder"
+
+msgctxt "Skins"
+msgid "Slate night · sky"
+msgstr "Schiefernacht · Himmelblau"
+
+msgctxt "Skins"
+msgid "Deep navy · bright blue"
+msgstr "Marineblau · Hellblau"
+
+msgctxt "Skins"
+msgid "Graphite · green"
+msgstr "Graphit · Grün"
+
+msgctxt "Kit"
+msgid "Search"
+msgstr "Suchen"
+
+msgctxt "Kit"
+msgid "Close"
+msgstr "Schließen"
+
+msgctxt "Kit"
+msgid "Accept"
+msgstr "OK"
+
+msgctxt "Kit"
+msgid "Restart to see the new language and interface scale."
+msgstr "Neu starten, um die neue Sprache und Skalierung zu sehen."
+
+msgctxt "Kit"
+msgid "Restart to see the new language."
+msgstr "Neu starten, um die neue Sprache zu sehen."
+
+msgctxt "Kit"
+msgid "Restart to see the new interface scale."
+msgstr "Neu starten, um die neue Skalierung zu sehen."
+
+msgctxt "Kit"
+msgid "Restore defaults?"
+msgstr "Standardwerte wiederherstellen?"
+
+msgctxt "Kit"
+msgid "Every setting goes back to how it was when the app was installed. This cannot be undone."
+msgstr "Alle Einstellungen werden wieder so, wie sie bei der Installation waren. Das lässt sich nicht rückgängig machen."
+
+msgctxt "Kit"
+msgid "Restore"
+msgstr "Wiederherstellen"
+
+msgctxt "Kit"
+msgid "The system's language"
+msgstr "Die des Systems"
+
+msgctxt "Kit"
+msgid "The system's font"
+msgstr "Die des Systems"
+
+msgctxt "Kit"
+msgid "Open"
+msgstr "Öffnen"
+
+msgctxt "Kit"
+msgid "Quit"
+msgstr "Beenden"

@@ -1,0 +1,20 @@
+[package]
+name = "@BIN@-ui"
+description = "@NAME@'s interface: what is made from ui/ui while building"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# A crate of its own so that a change to the app's Rust code does not read the
+# whole design again.
+
+[lints]
+workspace = true
+
+[dependencies]
+axiokyn-gui.workspace = true
+axiokyn-kit.workspace = true
+
+[build-dependencies]
+axiokyn-kit-build.workspace = true

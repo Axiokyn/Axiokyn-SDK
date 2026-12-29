@@ -1,0 +1,39 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "Main"
+msgid "Home"
+msgstr "Inicio"
+
+msgctxt "Main"
+msgid "More"
+msgstr "Más"
+
+msgctxt "Main"
+msgid "Nothing here yet"
+msgstr "Todavía no hay nada"
+
+msgctxt "Main"
+msgid "This is where the app begins: ui/ui/main.ui and app/src/main.rs."
+msgstr "Aquí empieza la aplicación: ui/ui/main.ui y app/src/main.rs."
+
+msgctxt "Main"
+msgid "Add…"
+msgstr "Agregar…"
+
+msgctxt "Main"
+msgid "What is it called?"
+msgstr "¿Cómo se llama?"
+
+msgctxt "Main"
+msgid "Add"
+msgstr "Agregar"
+
+msgctxt "Main"
+msgid "{0} added"
+msgstr "{0} agregado"
+
+msgctxt "App"
+msgid "@SUMMARY@"
+msgstr ""

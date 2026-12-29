@@ -1,0 +1,14 @@
+[package]
+name = "axiokyn-gui-build"
+description = "Turns the interface's design files into data for axiokyn-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The tests run what they compile.
+[dev-dependencies]
+axiokyn-gui = { path = "../gui" }

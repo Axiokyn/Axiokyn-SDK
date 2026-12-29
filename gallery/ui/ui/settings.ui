@@ -1,0 +1,55 @@
+// The settings window with a page of the app's own.
+
+import { KitSettings, SettingsTabs, Card, SwitchRow, ChoiceRow, ComboRow, SliderRow, NumberRow, TextRow, Icons } from "@kit";
+
+export component SettingsWindow is KitSettings {
+    tabs: [
+        SettingsTabs.general,
+        SettingsTabs.appearance,
+        { id: "example", text: @say("Gallery" => "Example"), icon: Icons.star },
+        SettingsTabs.about,
+    ];
+    if self.tab == "example": Card {
+        title: @say("Gallery" => "Rows that keep themselves");
+        subtitle: @say("Gallery" => "Each one reads and stores the setting of its key.");
+        icon: Icons.save;
+        SwitchRow {
+            title: @say("Gallery" => "Switch");
+            details: @say("Gallery" => "What it is until someone changes it is in AppInfo::defaults.");
+            key: "example/switch";
+        }
+        ChoiceRow {
+            title: @say("Gallery" => "One of a few");
+            key: "example/side";
+            options: [
+                { text: @say("Gallery" => "Left"), value: "left" },
+                { text: @say("Gallery" => "Right"), value: "right" },
+            ];
+        }
+        ComboRow {
+            title: @say("Gallery" => "One of many");
+            key: "example/quality";
+            options: [
+                { text: @say("Gallery" => "Low"), value: "low" },
+                { text: @say("Gallery" => "Medium"), value: "medium" },
+                { text: @say("Gallery" => "High"), value: "high" },
+            ];
+        }
+        SliderRow {
+            title: @say("Gallery" => "Slider");
+            key: "example/amount";
+            suffix: " %";
+        }
+        NumberRow {
+            title: @say("Gallery" => "Number");
+            key: "example/copies";
+            from: 1;
+            to: 99;
+        }
+        TextRow {
+            title: @say("Gallery" => "Text");
+            key: "example/name";
+            placeholder: @say("Gallery" => "Title");
+        }
+    }
+}

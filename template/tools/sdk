@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs one of the SDK's tools on this app:
+#   tools/sdk check               everything that finds a bug before you do
+#   tools/sdk appimage --fast     dist/@FILE@-x86_64.AppImage, to try it out
+#   tools/sdk texts               brings i18n/*.po up to date with the code
+#   tools/sdk app-icon            the PNG icons from packaging/icons/icon.svg
+#   tools/sdk install-user        in the menu, with its icon
+#   tools/sdk shot OUT.png …      a picture of it without a screen
+#   tools/sdk licenses --write    after a change to Cargo.lock
+app="$(cd "$(dirname "$0")/.." && pwd)"
+tools="$app/@SDK@/tools"
+[ -d "$tools" ] || { echo "the SDK is not at $app/@SDK@" >&2; exit 1; }
+name="$1"
+[ $# -gt 0 ] && shift
+for tool in "$tools/$name.sh" "$tools/$name.py"; do
+    [ -x "$tool" ] && exec "$tool" "$app" "$@"
+done
+sed -n '2,9p' "$0" | cut -c3-
+exit 1

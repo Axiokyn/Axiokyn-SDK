@@ -1,0 +1,81 @@
+import { ScrollPage, Card, Row, Line, Button, ContextArea, Sheet, TextField, Label, Theme, Icons } from "@kit";
+import { Gallery } from "state.ui";
+
+export component MenusPage is Box {
+    ScrollPage {
+        Card {
+            title: @say("Gallery" => "Menus");
+            icon: Icons.menu;
+            subtitle: @say("Gallery" => "Made in Rust each time they open: Kit::on_menu.");
+            Row {
+                title: @say("Gallery" => "Under a button");
+                Button { text: @say("Gallery" => "Open a menu"); menu: "more"; has-icon: true; icon: Icons.chevron-down; }
+            }
+            Box {
+                height: 84px;
+                roundness: Theme.radius;
+                background: Theme.surface-hi;
+                Label {
+                    x: 16px;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.width - 32px;
+                    text: @say("Gallery" => "Right click here (ContextArea)");
+                    color: Theme.text-dim;
+                    align-across: center;
+                }
+                ContextArea { menu: "more"; about: "area"; }
+            }
+        }
+        Card {
+            title: @say("Gallery" => "Questions");
+            icon: Icons.info;
+            Row {
+                title: @say("Gallery" => "The kit's");
+                description: @say("Gallery" => "Kit::ask_name, Kit::confirm and Kit::alert.");
+                Line {
+                    Button { text: @say("Gallery" => "Ask a name"); clicked => { Gallery.example("name"); } }
+                    Button { text: @say("Gallery" => "Ask first"); clicked => { Gallery.example("confirm"); } }
+                    Button { text: @say("Gallery" => "Say something"); clicked => { Gallery.example("alert"); } }
+                }
+            }
+            Row {
+                title: @say("Gallery" => "The app's own");
+                description: @say("Gallery" => "A Sheet with whatever goes in it.");
+                Line { Button { text: @say("Gallery" => "Open the sheet"); clicked => { Gallery.asking = true; } } }
+            }
+        }
+        Card {
+            title: @say("Gallery" => "The desktop");
+            icon: Icons.monitor;
+            Row {
+                title: @say("Gallery" => "Message");
+                description: @say("Gallery" => "A line in the window that goes by itself.");
+                Line { Button { text: @say("Gallery" => "Show"); clicked => { Gallery.example("message"); } } }
+            }
+            Row {
+                title: @say("Gallery" => "Notification");
+                description: @say("Gallery" => "For what ends while nobody is looking.");
+                Line { Button { text: @say("Gallery" => "Send"); clicked => { Gallery.example("notify"); } } }
+            }
+            Row {
+                title: @say("Gallery" => "Files");
+                description: @say("Gallery" => "With the desktop's own dialog; or drop some on the window.");
+                Line { Button { text: @say("Gallery" => "Choose…"); clicked => { Gallery.example("files"); } } }
+            }
+        }
+    }
+    if Gallery.asking: Sheet {
+        title: @say("Gallery" => "New project");
+        closed => { Gallery.asking = false; }
+        Label {
+            text: @say("Gallery" => "What a Sheet has inside is one thing under another, 14 px apart.");
+            color: Theme.text-dim;
+        }
+        TextField { placeholder: @say("Gallery" => "Title"); text <-> Gallery.title; focus-on-create: true; }
+        Line {
+            align: end;
+            Button { text: @say("Gallery" => "Cancel"); clicked => { Gallery.asking = false; } }
+            Button { text: @say("Gallery" => "Create"); primary: true; clicked => { Gallery.asking = false; } }
+        }
+    }
+}

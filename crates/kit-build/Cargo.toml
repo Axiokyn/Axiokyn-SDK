@@ -1,0 +1,13 @@
+[package]
+name = "axiokyn-kit-build"
+description = "What an app's build script calls: compiles its design with the kit's"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axiokyn-gui-build = { path = "../gui-build" }

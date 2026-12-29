@@ -1,0 +1,487 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgctxt "Gallery"
+msgid "Buttons"
+msgstr "Botones"
+
+msgctxt "Gallery"
+msgid "Button"
+msgstr "Botón"
+
+msgctxt "Gallery"
+msgid "The primary one is what the page is for: one per page."
+msgstr "El principal es para lo que está la página: uno por página."
+
+msgctxt "Gallery"
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgctxt "Gallery"
+msgid "Export…"
+msgstr "Exportar…"
+
+msgctxt "Gallery"
+msgid "Save"
+msgstr "Guardar"
+
+msgctxt "Gallery"
+msgid "It destroys something, or it cannot be used"
+msgstr "Destruye algo, o no se puede usar"
+
+msgctxt "Gallery"
+msgid "Delete"
+msgstr "Eliminar"
+
+msgctxt "Gallery"
+msgid "Icon button"
+msgstr "Botón de icono"
+
+msgctxt "Gallery"
+msgid "Its tooltip shows after a moment. With `menu` it opens a menu under itself."
+msgstr "Su ayuda aparece al rato. Con `menu` abre un menú debajo de él."
+
+msgctxt "Gallery"
+msgid "Copy"
+msgstr "Copiar"
+
+msgctxt "Gallery"
+msgid "Active"
+msgstr "Activo"
+
+msgctxt "Gallery"
+msgid "More"
+msgstr "Más"
+
+msgctxt "Gallery"
+msgid "Link"
+msgstr "Enlace"
+
+msgctxt "Gallery"
+msgid "Choices"
+msgstr "Opciones"
+
+msgctxt "Gallery"
+msgid "Switch"
+msgstr "Interruptor"
+
+msgctxt "Gallery"
+msgid "What applies at once."
+msgstr "Lo que se aplica en el momento."
+
+msgctxt "Gallery"
+msgid "Check box"
+msgstr "Casilla"
+
+msgctxt "Gallery"
+msgid "Remember it"
+msgstr "Recordarlo"
+
+msgctxt "Gallery"
+msgid "One of a few"
+msgstr "Una de pocas"
+
+msgctxt "Gallery"
+msgid "Left"
+msgstr "Izquierda"
+
+msgctxt "Gallery"
+msgid "Centre"
+msgstr "Centro"
+
+msgctxt "Gallery"
+msgid "Right"
+msgstr "Derecha"
+
+msgctxt "Gallery"
+msgid "One of many"
+msgstr "Una de muchas"
+
+msgctxt "Gallery"
+msgid "Low"
+msgstr "Baja"
+
+msgctxt "Gallery"
+msgid "Medium"
+msgstr "Media"
+
+msgctxt "Gallery"
+msgid "High"
+msgstr "Alta"
+
+msgctxt "Gallery"
+msgid "Highest"
+msgstr "Máxima"
+
+msgctxt "Gallery"
+msgid "Amounts and texts"
+msgstr "Cantidades y textos"
+
+msgctxt "Gallery"
+msgid "Slider"
+msgstr "Deslizador"
+
+msgctxt "Gallery"
+msgid "It has the look chosen in Settings › Appearance."
+msgstr "Tiene el aspecto elegido en Ajustes › Apariencia."
+
+msgctxt "Gallery"
+msgid "Number"
+msgstr "Número"
+
+msgctxt "Gallery"
+msgid "copies"
+msgstr "copias"
+
+msgctxt "Gallery"
+msgid "Text"
+msgstr "Texto"
+
+msgctxt "Gallery"
+msgid "Title"
+msgstr "Título"
+
+msgctxt "Gallery"
+msgid "Text that is wrong"
+msgstr "Texto con un error"
+
+msgctxt "Gallery"
+msgid "Search"
+msgstr "Buscar"
+
+msgctxt "Gallery"
+msgid "How it is going"
+msgstr "Cómo va"
+
+msgctxt "Gallery"
+msgid "Badges"
+msgstr "Etiquetas"
+
+msgctxt "Gallery"
+msgid "New"
+msgstr "Nuevo"
+
+msgctxt "Gallery"
+msgid "Done"
+msgstr "Listo"
+
+msgctxt "Gallery"
+msgid "Careful"
+msgstr "Cuidado"
+
+msgctxt "Gallery"
+msgid "Failed"
+msgstr "Falló"
+
+msgctxt "Gallery"
+msgid "Progress"
+msgstr "Progreso"
+
+msgctxt "Gallery"
+msgid "Nobody knows for how long"
+msgstr "No se sabe cuánto falta"
+
+msgctxt "Gallery"
+msgid "Nothing by that name"
+msgstr "Nada con ese nombre"
+
+msgctxt "Gallery"
+msgid "This is an EmptyState: an icon, a title, what to do and a button."
+msgstr "Esto es un EmptyState: un icono, un título, qué hacer y un botón."
+
+msgctxt "Gallery"
+msgid "Clear the search"
+msgstr "Borrar la búsqueda"
+
+msgctxt "Gallery"
+msgid "Controls"
+msgstr "Controles"
+
+msgctxt "Gallery"
+msgid "Pieces"
+msgstr "Piezas"
+
+msgctxt "Gallery"
+msgid "Lists"
+msgstr "Listas"
+
+msgctxt "Gallery"
+msgid "Menus and dialogs"
+msgstr "Menús y diálogos"
+
+msgctxt "Gallery"
+msgid "Colours and type"
+msgstr "Colores y letra"
+
+msgctxt "Gallery"
+msgid "Style"
+msgstr "Estilo"
+
+msgctxt "Gallery"
+msgid "Icons"
+msgstr "Iconos"
+
+msgctxt "Gallery"
+msgid "Undo"
+msgstr "Deshacer"
+
+msgctxt "Gallery"
+msgid "Right click a row for its menu"
+msgstr "Clic derecho en una fila para ver su menú"
+
+msgctxt "Gallery"
+msgid "Menus"
+msgstr "Menús"
+
+msgctxt "Gallery"
+msgid "Made in Rust each time they open: Kit::on_menu."
+msgstr "Se arman en Rust cada vez que se abren: Kit::on_menu."
+
+msgctxt "Gallery"
+msgid "Under a button"
+msgstr "Debajo de un botón"
+
+msgctxt "Gallery"
+msgid "Open a menu"
+msgstr "Abrir un menú"
+
+msgctxt "Gallery"
+msgid "Right click here (ContextArea)"
+msgstr "Clic derecho aquí (ContextArea)"
+
+msgctxt "Gallery"
+msgid "Questions"
+msgstr "Preguntas"
+
+msgctxt "Gallery"
+msgid "The kit's"
+msgstr "Las del kit"
+
+msgctxt "Gallery"
+msgid "Kit::ask_name, Kit::confirm and Kit::alert."
+msgstr "Kit::ask_name, Kit::confirm y Kit::alert."
+
+msgctxt "Gallery"
+msgid "Ask a name"
+msgstr "Pedir un nombre"
+
+msgctxt "Gallery"
+msgid "Ask first"
+msgstr "Preguntar antes"
+
+msgctxt "Gallery"
+msgid "Say something"
+msgstr "Avisar algo"
+
+msgctxt "Gallery"
+msgid "The app's own"
+msgstr "La propia de la aplicación"
+
+msgctxt "Gallery"
+msgid "A Sheet with whatever goes in it."
+msgstr "Un Sheet con lo que haga falta adentro."
+
+msgctxt "Gallery"
+msgid "Open the sheet"
+msgstr "Abrir el Sheet"
+
+msgctxt "Gallery"
+msgid "The desktop"
+msgstr "El escritorio"
+
+msgctxt "Gallery"
+msgid "Message"
+msgstr "Mensaje"
+
+msgctxt "Gallery"
+msgid "A line in the window that goes by itself."
+msgstr "Una línea en la ventana que se va sola."
+
+msgctxt "Gallery"
+msgid "Show"
+msgstr "Mostrar"
+
+msgctxt "Gallery"
+msgid "Notification"
+msgstr "Notificación"
+
+msgctxt "Gallery"
+msgid "For what ends while nobody is looking."
+msgstr "Para lo que termina cuando nadie mira."
+
+msgctxt "Gallery"
+msgid "Send"
+msgstr "Enviar"
+
+msgctxt "Gallery"
+msgid "Files"
+msgstr "Archivos"
+
+msgctxt "Gallery"
+msgid "With the desktop's own dialog; or drop some on the window."
+msgstr "Con el diálogo del escritorio; o suelta algunos en la ventana."
+
+msgctxt "Gallery"
+msgid "Choose…"
+msgstr "Elegir…"
+
+msgctxt "Gallery"
+msgid "New project"
+msgstr "Proyecto nuevo"
+
+msgctxt "Gallery"
+msgid "What a Sheet has inside is one thing under another, 14 px apart."
+msgstr "Lo que hay dentro de un Sheet va una cosa debajo de otra, a 14 px."
+
+msgctxt "Gallery"
+msgid "Create"
+msgstr "Crear"
+
+msgctxt "Gallery"
+msgid "Example"
+msgstr "Ejemplo"
+
+msgctxt "Gallery"
+msgid "Rows that keep themselves"
+msgstr "Filas que se guardan solas"
+
+msgctxt "Gallery"
+msgid "Each one reads and stores the setting of its key."
+msgstr "Cada una lee y guarda el ajuste de su clave."
+
+msgctxt "Gallery"
+msgid "What it is until someone changes it is in AppInfo::defaults."
+msgstr "Lo que vale hasta que alguien lo cambie está en AppInfo::defaults."
+
+msgctxt "Gallery"
+msgid "Colours"
+msgstr "Colores"
+
+msgctxt "Gallery"
+msgid "Always by their name in Theme: each skin has its own."
+msgstr "Siempre por su nombre en Theme: cada piel tiene los suyos."
+
+msgctxt "Gallery"
+msgid "Type"
+msgstr "Letra"
+
+msgctxt "Gallery"
+msgid "Heading: a page or a dialog"
+msgstr "Heading: una página o un diálogo"
+
+msgctxt "Gallery"
+msgid "Label: what is read. It wraps, and its height is a whole number of lines of whole pixels, so that what goes under it stays sharp."
+msgstr "Label: lo que se lee. Pasa de renglón, y su alto es un número entero de renglones de píxeles enteros, para que lo que va debajo quede nítido."
+
+msgctxt "Gallery"
+msgid "Note: what explains something else."
+msgstr "Note: lo que explica otra cosa."
+
+msgctxt "Gallery"
+msgid "Theme.tnum-family: figures all as wide, for times and columns of numbers."
+msgstr "Theme.tnum-family: cifras todas del mismo ancho, para horas y columnas de números."
+
+msgctxt "Gallery"
+msgid "{0} opened"
+msgstr "{0} abierto"
+
+msgctxt "Gallery"
+msgid "Small"
+msgstr "Pequeño"
+
+msgctxt "Gallery"
+msgid "Large"
+msgstr "Grande"
+
+msgctxt "Gallery"
+msgid "Copied"
+msgstr "Copiado"
+
+msgctxt "Gallery"
+msgid "Paste"
+msgstr "Pegar"
+
+msgctxt "Gallery"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "Gallery"
+msgid "Show the notices"
+msgstr "Mostrar los avisos"
+
+msgctxt "Gallery"
+msgid "Open"
+msgstr "Abrir"
+
+msgctxt "Gallery"
+msgid "Drop them to see their names"
+msgstr "Suéltalos para ver sus nombres"
+
+msgctxt "Gallery"
+msgid "Document {0}"
+msgstr "Documento {0}"
+
+msgctxt "Gallery"
+msgid "Changed {0} days ago"
+msgstr "Cambió hace {0} días"
+
+msgctxt "Gallery"
+msgid "{0} documents"
+msgstr "{0} documentos"
+
+msgctxt "Gallery"
+msgid "Nothing to undo"
+msgstr "No hay nada que deshacer"
+
+msgctxt "Gallery"
+msgid "Delete it?"
+msgstr "¿Eliminarlo?"
+
+msgctxt "Gallery"
+msgid "Delete {0}?"
+msgstr "¿Eliminar {0}?"
+
+msgctxt "Gallery"
+msgid "This cannot be undone. (Here it does nothing.)"
+msgstr "No se puede deshacer. (Aquí no hace nada.)"
+
+msgctxt "Gallery"
+msgid "Deleted"
+msgstr "Eliminado"
+
+msgctxt "Gallery"
+msgid "The files"
+msgstr "Los archivos"
+
+msgctxt "Gallery"
+msgid "New document"
+msgstr "Documento nuevo"
+
+msgctxt "Gallery"
+msgid "{0} made"
+msgstr "{0} creado"
+
+msgctxt "Gallery"
+msgid "The disk is full"
+msgstr "El disco está lleno"
+
+msgctxt "Gallery"
+msgid "Free some space and try again."
+msgstr "Libera espacio y vuelve a intentarlo."
+
+msgctxt "Gallery"
+msgid "Saved"
+msgstr "Guardado"
+
+msgctxt "Gallery"
+msgid "The export is done"
+msgstr "La exportación terminó"
+
+msgctxt "Gallery"
+msgid "Choose some files"
+msgstr "Elige algunos archivos"
+
+msgctxt "App"
+msgid "Every piece of the Axiokyn SDK in one window."
+msgstr "Todas las piezas del SDK de Axiokyn en una ventana."

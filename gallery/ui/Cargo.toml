@@ -1,0 +1,20 @@
+[package]
+name = "gallery-ui"
+description = "The gallery's interface: what is made from gallery/ui/ui while building"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# A crate of its own so that a change to the app's Rust code does not read the
+# whole design again.
+
+[lints]
+workspace = true
+
+[dependencies]
+axiokyn-gui = { path = "../../crates/gui" }
+axiokyn-kit = { path = "../../crates/kit" }
+
+[build-dependencies]
+axiokyn-kit-build = { path = "../../crates/kit-build" }

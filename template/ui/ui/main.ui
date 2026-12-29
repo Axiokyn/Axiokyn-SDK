@@ -1,0 +1,44 @@
+import { AppWindow, Shell, Icons, EmptyState, Button, ListPane, ListRow } from "@kit";
+import { App } from "state.ui";
+
+export { App }
+
+export component MainWindow is AppWindow {
+    nav: [
+        { id: "home", text: @say("Main" => "Home"), icon: Icons.home },
+    ];
+    bar-buttons: [
+        { id: "more", icon: Icons.more, tooltip: @say("Main" => "More"), menu: "more" },
+    ];
+    typed(e) => {
+        if (e.modifiers.control && (e.text == "n" || e.text == "N")) {
+            App.add();
+            return accept;
+        }
+        reject
+    }
+
+    if Shell.page == "home" && App.names.length == 0: EmptyState {
+        icon: Icons.file-plus;
+        title: @say("Main" => "Nothing here yet");
+        text: @say("Main" => "This is where the app begins: ui/ui/main.ui and app/src/main.rs.");
+        Button {
+            text: @say("Main" => "Add…");
+            primary: true;
+            has-icon: true;
+            icon: Icons.plus;
+            clicked => { App.add(); }
+        }
+    }
+    if Shell.page == "home" && App.names.length > 0: ListPane {
+        y: 8px;
+        height: parent.height - 8px;
+        for name in App.names: ListRow {
+            text: name;
+            has-icon: true;
+            icon: Icons.file;
+            selected: App.chosen == name;
+            clicked => { App.chosen = name; }
+        }
+    }
+}

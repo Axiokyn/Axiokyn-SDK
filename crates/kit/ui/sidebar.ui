@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The side panel: the app's pages, in sections, and the settings at its
+// bottom. And its pieces, for an app that makes its own.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Shell, Menus } from "shared.ui";
+import { UiText, SectionLabel, KeyRing, ScrollPane, OverlayScrollBar } from "controls.ui";
+
+// A page of the app.
+export struct NavItem {
+    id: string,
+    text: string,
+    icon: image,
+    badge: string,          // at the right: a count
+    section: string,        // a band with this title goes over it
+}
+
+// A band in the surface colour, the title in small capitals; what is put in
+// it goes at its right (small IconButtons).
+export component SectionBand is Box {
+    given <string> title;
+    height: Theme.section-height;
+    roundness: Theme.radius-small + 2px;
+    background: Theme.surface;
+    SectionLabel {
+        x: 10px;
+        width: parent.width - 20px;
+        text: root.title.in-capitals();
+        align-down: center;
+        height: parent.height;
+        overflow: cut-short;
+    }
+    Across {
+        align: end;
+        padding-right: 3px;
+        spacing: 2px;
+        @inside
+    }
+}
+
+// An entry: the icon 12 px in, the text, a faint count.
+export component NavButton is Box {
+    given <string> text;
+    given <image> icon;
+    given <string> badge;
+    given <bool> current;
+    callback clicked();
+    callback right-clicked(length, length);      // where, in the window
+    height: Theme.nav-height;
+    roundness: Theme.radius-small;
+    background: current ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
+    Image {
+        x: 12px;
+        width: 17px;
+        height: 17px;
+        source: root.icon;
+        recolor: root.current ? Theme.accent : Theme.text-dim;
+    }
+    Text {
+        x: 39px; // the icon's right edge + 11, the edge including its last pixel: 12 + 17 - 1
+        width: count.x - 8px - self.x;
+        height: parent.height;
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.current ? 600 : 400;
+        color: root.current ? Theme.text : Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+    count := Text {
+        x: parent.width - 14px - self.wanted-width;
+        height: parent.height;
+        text: root.badge;
+        font-family: Theme.tnum-family;
+        font-size: 11px;
+        color: Theme.text-faint;
+        align-down: center;
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => { root.clicked(); }
+        mouse(e) => {
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                root.right-clicked(self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+    }
+    KeyRing {
+        out: -2px;
+        corner: root.roundness;
+        pressed => { root.clicked(); }
+    }
+}
+
+// The edge between two panels, 8 px: dragged, it changes the width of the one
+// at its left; a double click gives it `normal` back.
+export component Splitter is Box {
+    shared <length> size;
+    given <length> least: 200px;
+    given <length> most: 520px;
+    given <length> normal: 248px;
+    callback changed-size();
+    width: 8px;
+    area := Touch {
+        cursor: ew-resize;
+        clicked-twice => {
+            root.size = root.normal;
+            root.changed-size();
+        }
+        moved => {
+            if (self.pressed) {
+                root.size = clamp(root.size + self.mouse-x - self.pressed-x, root.least, max(root.least, root.most));
+                root.changed-size();
+            }
+        }
+    }
+}
+
+export component Sidebar is Box {
+    given <[NavItem]> items;
+    given <string> menu;         // the menu a right click on an entry opens, about its id
+    given <bool> settings: true;
+    own <length> foot: root.settings ? Theme.nav-height + 12px : 0px;
+    list := ScrollPane {
+        x: 6px;
+        y: 6px;
+        width: root.width - 12px;
+        height: root.height - 6px - root.foot;
+        content-height: entries.wanted-height;
+        entries := Down {
+            width: list.width;
+            align: start;
+            spacing: 2px;
+            for item[i] in root.items: Down {
+                own <bool> current: Shell.page == item.id;
+                own <string> text: item.text;
+                changed current => { if (self.current) { Shell.page-name = item.text; } }
+                changed text => { if (self.current) { Shell.page-name = item.text; } }
+                init => { if (self.current) { Shell.page-name = item.text; } }
+                spacing: 0;
+                // Under its section's band, 6 px; over it, 10 from the one before.
+                if item.section != "" && i > 0: Box { height: 8px; }
+                if item.section != "": SectionBand { title: item.section; }
+                if item.section != "": Box { height: 4px; }
+                NavButton {
+                    text: item.text;
+                    icon: item.icon;
+                    badge: item.badge;
+                    current: Shell.page == item.id;
+                    clicked => { Shell.page = item.id; }
+                    right-clicked(x, y) => {
+                        if (root.menu != "") { Menus.at-pointer(root.menu, item.id, x, y); }
+                    }
+                }
+            }
+        }
+    }
+    OverlayScrollBar {
+        x: root.width - 10px;
+        y: list.y;
+        width: 10px;
+        height: list.height;
+        position: -list.content-y;
+        page: list.height;
+        range: max(0px, list.content-height - list.height);
+        visible: list.content-height > list.height;
+        scroll-to(y) => { list.content-y = -clamp(y, 0px, max(0px, list.content-height - list.height)); }
+    }
+    if root.settings: NavButton {
+        x: 6px;
+        y: root.height - 6px - self.height;
+        width: root.width - 12px;
+        text: @say("Kit" => "Settings");
+        icon: Icons.settings;
+        clicked => { Shell.open-settings(); }
+    }
+}

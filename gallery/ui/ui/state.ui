@@ -1,0 +1,28 @@
+// What the pages and Rust (gallery/app) tell one another.
+
+export struct Document {
+    id: string,
+    name: string,
+    detail: string,
+    size: string,
+}
+
+export global Gallery {
+    given <[Document]> items;
+    shared <string> selected;            // a document's id
+    shared <string> search;
+    given <string> status;
+    // What the controls hold.
+    shared <bool> notices: true;
+    shared <bool> remember;
+    shared <string> side: "left";
+    shared <string> quality: "high";
+    shared <float> volume: 0.6;
+    shared <float> copies: 2;
+    shared <string> title;
+    shared <bool> asking;                // the Sheet of the menus page
+    callback searched(string);
+    callback bar-clicked(string);        // a button of the top bar, or "new"
+    callback opened(string);             // a document
+    callback example(string);            // a button of the page of menus
+}

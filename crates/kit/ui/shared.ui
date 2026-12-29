@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the pieces of the kit tell one another and Rust (glue/): the app, its
+// settings, the menus, the questions, the tooltips. Each window has its own.
+
+import { Theme } from "theme.ui";
+
+// The app and its window. Filled from `AppInfo`.
+export global Shell {
+    given <string> name: "App";
+    // The two halves of the name in the top bar: the second in the accent.
+    given <string> mark-first: "app";
+    given <string> mark-second;
+    given <string> version;
+    given <string> summary;
+    given <string> website;
+    given <string> source;
+    given <string> license;
+    // The page shown (a NavItem's id), and its name in the side panel.
+    shared <string> page;
+    shared <string> page-name;
+    // The message over the page's bottom ("" for none).
+    given <string> message;
+    shared <length> sidebar-width: 248px;
+    // Bumped: the keyboard goes back to the window's shortcuts.
+    shared <int> focus-request;
+    // Bumped: the search field takes the keyboard (Ctrl+F).
+    shared <int> search-request;
+    callback page-changed(string);
+    callback sidebar-resized();         // to be remembered
+    callback ground-changed();          // the backdrop has to be painted again
+    callback open-settings();
+    callback open-link(string);
+    callback restart();
+    callback quit();
+}
+
+// The settings, by their key ("group/name"): what the rows of prefs.ui read
+// and write.
+export global Prefs {
+    // Bumped when one changes, wherever it was changed.
+    given <int> revision;
+    pure callback flag(string) -> bool;
+    pure callback text(string) -> string;
+    pure callback number(string) -> float;
+    callback set-flag(string, bool);
+    callback set-text(string, string);
+    callback set-number(string, float);
+    // A setting changed that needs a restart: its banner's text.
+    given <string> restart-text;
+    given <bool> has-tray;              // the desktop shows tray icons
+    callback restore-defaults();
+}
+
+// What is drawn over the window: where it ends, and the tooltip.
+export global Overlay {
+    given <length> window-width: 100000px;
+    given <length> window-height: 100000px;
+    // Whose tooltip shows (-1: none), its text and what it is about.
+    shared <int> tip-owner: -1;
+    shared <int> next-owner: 0;
+    shared <string> tip-text;
+    shared <length> tip-x;
+    shared <length> tip-y;
+    shared <length> tip-width;
+    shared <length> tip-height;
+}
+
+// A row of a menu (`menus.rs` fills them).
+export struct MenuEntry {
+    id: string,
+    text: string,
+    hint: string,           // at the right: its shortcut
+    icon: image,
+    has-icon: bool,
+    separator: bool,
+    checkable: bool,
+    checked: bool,
+    enabled: bool,
+    danger: bool,           // it destroys something: in red
+    submenu: bool,
+}
+
+export global Menus {
+    shared <bool> open;
+    given <[MenuEntry]> items;
+    given <length> x;
+    given <length> y;
+    given <length> width;
+    shared <int> hot: -1;                // the row lit
+    // The sub-menu of the row `sub-of` (-1: none).
+    given <int> sub-of: -1;
+    given <[MenuEntry]> sub-items;
+    given <length> sub-x;
+    given <length> sub-y;
+    given <length> sub-width;
+    shared <int> sub-hot: -1;
+    // What asked for the menu, in the window.
+    shared <length> anchor-x;
+    shared <length> anchor-y;
+    shared <length> anchor-width;
+    shared <length> anchor-height;
+    callback wanted(string, string);     // the menu's id, what it is about
+    callback activated(string);
+    callback pointed(int);               // the pointer over a row of the menu
+    callback dismissed();
+    callback typed(string) -> bool;      // a key while it is open
+    // Opens a menu under a button.
+    public function under(id: string, about: string, x: length, y: length, w: length, h: length) {
+        self.anchor-x = x;
+        self.anchor-y = y;
+        self.anchor-width = w;
+        self.anchor-height = h;
+        self.wanted(id, about);
+    }
+    // Opens a menu at the pointer (a right click).
+    public function at-pointer(id: string, about: string, x: length, y: length) {
+        self.under(id, about, x, y, 0px, 0px);
+    }
+}
+
+export global Dialogs {
+    given <string> kind;                 // "", name, confirm, alert
+    given <string> title;
+    given <string> text;
+    given <string> placeholder;
+    shared <string> value;
+    given <string> note;
+    given <string> accept-text;
+    given <bool> danger;
+    pure callback valid(string) -> bool;
+    callback accepted(string);
+    callback cancelled();
+}
+
+// Files dragged over the window.
+export global Drops {
+    given <bool> shown;
+    given <string> hint;
+}

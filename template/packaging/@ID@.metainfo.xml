@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright Axiokyn -->
+<component type="desktop-application">
+  <id>@ID@</id>
+  <name>@NAME@</name>
+  <summary>@SUMMARY_XML@</summary>
+  <developer id="com.axiokyn">
+    <name>Axiokyn</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <launchable type="desktop-id">@ID@.desktop</launchable>
+  <provides>
+    <binary>@BIN@</binary>
+  </provides>
+  <description>
+    <p>@SUMMARY_XML@</p>
+  </description>
+  <url type="homepage">https://axiokyn.com</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#b9adff</color>
+    <color type="primary" scheme_preference="dark">#2c2170</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="@TODAY@"/>
+  </releases>
+</component>

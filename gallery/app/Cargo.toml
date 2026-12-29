@@ -1,0 +1,17 @@
+[package]
+name = "gallery"
+description = "Every piece of the Axiokyn SDK in one app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "axiokyn-gallery"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+gallery-ui = { path = "../ui" }
