@@ -4,7 +4,7 @@
 use super::buffer::{JOINED, Letter, Place, SILENT};
 use super::normal::space;
 use super::{Buffer, Job};
-use crate::font::Data;
+use crate::font::{Data, Font};
 use crate::path::Step;
 use crate::unicode::general;
 
@@ -209,30 +209,9 @@ impl Job<'_, '_> {
     /// The pairs of letters of a "kern" table.
     pub fn old_kerning(&mut self) {
         let mask = self.plan.mask(b"kern");
-        let Some(t) = self.layout.font.table(b"kern").filter(|_| mask != 0) else { return };
-        // The new one of Apple has other heads.
-        let new = t.u16(0) == Some(1);
-        let (n, mut at) = if new { (t.u32(4), 8) } else { (t.u16(2).map(u32::from), 4) };
-        for _ in 0..n.unwrap_or(0) {
-            let part = || {
-                let d = t.from(at)?;
-                Some(if new {
-                    let kind = d.u16(4)?;
-                    // Only the ones that go along the line and do not change.
-                    (d, d.u32(0)? as usize, 8, kind & 0xff, kind & 0xe000 == 0)
-                } else {
-                    let kind = d.u16(4)?;
-                    (d, d.u16(2)? as usize, 6, kind >> 8, kind & 5 == 1)
-                })
-            };
-            let Some((d, long, head, format, good)) = part() else { return };
-            if good && matches!(format, 0 | 2) {
-                self.kern(d, head, format, mask);
-            }
-            if long == 0 {
-                return;
-            }
-            at += long;
+        if mask != 0 {
+            let font = self.layout.font;
+            pairs(&font, &mut |d, head, format| self.kern(d, head, format, mask));
         }
     }
 
@@ -259,6 +238,47 @@ impl Job<'_, '_> {
             }
             last = Some(j);
         }
+    }
+}
+
+/// Gives each list of pairs of a "kern" table: where it is, how long its head
+/// is and how it is written.
+fn pairs(font: &Font, give: &mut dyn FnMut(Data, usize, u16)) {
+    let Some(t) = font.table(b"kern") else { return };
+    // The new one of Apple has other heads.
+    let new = t.u16(0) == Some(1);
+    let (n, mut at) = if new { (t.u32(4), 8) } else { (t.u16(2).map(u32::from), 4) };
+    for _ in 0..n.unwrap_or(0) {
+        let part = || {
+            let d = t.from(at)?;
+            Some(if new {
+                let kind = d.u16(4)?;
+                // Only the ones that go along the line and do not change.
+                (d, d.u32(0)? as usize, 8, kind & 0xff, kind & 0xe000 == 0)
+            } else {
+                let kind = d.u16(4)?;
+                (d, d.u16(2)? as usize, 6, kind >> 8, kind & 5 == 1)
+            })
+        };
+        let Some((d, long, head, format, good)) = part() else { return };
+        if good && matches!(format, 0 | 2) {
+            give(d, head, format);
+        }
+        if long == 0 {
+            return;
+        }
+        at += long;
+    }
+}
+
+impl Font<'_> {
+    /// How much further apart two glyphs go, in `units`, as its "kern" table
+    /// says: for who puts the letters one by one, without a
+    /// [`Shaper`](super::Shaper).
+    pub fn kerning(&self, a: u16, b: u16) -> i32 {
+        let mut sum = 0;
+        pairs(self, &mut |d, head, format| sum += pair(d, head, format, a, b).unwrap_or(0) as i32);
+        sum
     }
 }
 

@@ -37,7 +37,7 @@
   pictures of the check compare them.
 - These are written by a tool from the files of others: `base/unicode/tables.rs`
   (`tools/unicode.py`), `base/font/shape/tables.rs` (`tools/alphabets.py`) and
-  `gui/native/wayland/protocol.rs` (`tools/wayland.py`). `--check` says if they
+  `base/wayland/protocol.rs` (`tools/wayland.py`). `--check` says if they
   are up to date.
 - Tests that draw run with a limit of memory (`ulimit -v`): one that asked for
   it without end would take the computer with it. `tools/check.sh` does it.
@@ -62,6 +62,6 @@
 - Windows' code can be tried in Wine, which is not the same: it tells nothing
   of the folders inside of one that is watched, has no media controls, and the
   notices of a folder are not where Windows puts them.
-- The AppImages need a type 2 runtime in `target/appimage-runtime-x86_64`, and
-  the Windows check its system libraries in `target/win-sysroot`: both say how
-  to get them when they are missing.
+- `tools/runtime.sh` brings the program an AppImage starts with, and only one
+  whose SHA-256 it knows; after looking at a new one of theirs, it is put there.
+  The Windows check keeps its system libraries in `target/win-sysroot`.

@@ -3,11 +3,11 @@
 //! screen).
 
 use super::data::Data;
-use super::protocol::*;
 use super::{Wayland, Window};
 use crate::input::Modifiers;
 use crate::native::xkb::{self, Keyboard};
 use crate::native::{Event, Finger, Wheel, cursor};
+use axiokyn_base::wayland::protocol::*;
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::FileExt;
 use std::rc::{Rc, Weak};

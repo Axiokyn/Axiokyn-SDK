@@ -18,7 +18,8 @@ shift 2
 home="${target:?}/shot-home/${bin:?}-$$"
 mkdir -p "$home"
 trap 'rm -rf "${target:?}/shot-home/${bin:?}-$$"' EXIT
-all=(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_DATA_HOME="$home/d" XDG_CACHE_HOME="$home/k" LC_ALL=en_US.UTF-8)
+all=(HOME="$home" XDG_CONFIG_HOME="$home/c" XDG_DATA_HOME="$home/d" XDG_CACHE_HOME="$home/k" LC_ALL=en_US.UTF-8
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent)
 for v in "$@"; do
     case "$v" in
         LANG=*) all+=("LC_ALL=${v#LANG=}") ;;
@@ -36,4 +37,4 @@ mkdir -p "$(dirname "$out")"
 # A bug that asks for memory without end stops here, not with the computer.
 ulimit -c 0
 ulimit -v 4000000
-env "${all[@]}" AXIOKYN_SCREENSHOT="$out" timeout 60 "$target/debug/$bin"
+env "${all[@]}" AXIOKYN_SCREENSHOT="$out" timeout 60 "$target/debug/$window"

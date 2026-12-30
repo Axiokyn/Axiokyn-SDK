@@ -76,7 +76,7 @@ pictures() {
         # A window with nothing drawn is some 3 KB.
         grep -hE '^(OpenGl|Vulkan): ' "$f.txt" >> "$out/cards.txt"
         sed -i -E '/^(OpenGl|Vulkan): (not compared|.*by [0-3] of 255)/d' "$f.txt"
-        if [ -s "$f.txt" ] || [ ! -s "$f" ] || [ "$(stat -c %s "$f")" -lt 5000 ] || [ "$f" -ot "$target/debug/$bin" ]; then
+        if [ -s "$f.txt" ] || [ ! -s "$f" ] || [ "$(stat -c %s "$f")" -lt 5000 ] || [ "$f" -ot "$target/debug/$window" ]; then
             echo "$f"
             cat "$f.txt"
             bad=1
@@ -121,8 +121,11 @@ windows() {
     cat "$target/windows.txt"
     return $status
 }
-"$sdk/tools/check-windows.sh" "$folder" --quiet >"$target/windows.txt" 2>&1 &
-windows=$!
+only_linux="$([ "$(said systems)" = linux ] && echo 1 || true)"
+if [ -z "$only_linux" ]; then
+    "$sdk/tools/check-windows.sh" "$folder" --quiet >"$target/windows.txt" 2>&1 &
+    windows=$!
+fi
 
 step "format (cargo fmt)" cargo fmt --all --check
 [ $own = 1 ] && step "the packer" packer
@@ -136,7 +139,7 @@ step "tests" tests
 [ $own = 1 ] && step "tables" tables
 [ $own = 1 ] && command -v glslc >/dev/null && step "shaders" "$sdk/tools/shaders.sh" --check
 step "pictures" pictures
-step "Windows (cargo check)" windows
+[ -z "$only_linux" ] && step "Windows (cargo check)" windows
 # (After the Windows check: it needs that system's crates too, if an app has any.)
 step "licenses of the crates" "$sdk/tools/licenses.py" "$folder" --check
 # Licenses compatible with the GPL, security advisories, crate sources
@@ -146,7 +149,8 @@ deny="$(command -v cargo-deny || echo "$HOME/.cargo/bin/cargo-deny")"
 # Windows would need on Linux.
 allowed() {
     local t bad=0
-    for t in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
+    for t in x86_64-unknown-linux-gnu ${only_linux:-x86_64-pc-windows-msvc}; do
+        [ "$t" = 1 ] && continue
         "$deny" --config "$sdk/deny.toml" --log-level error --target "$t" check || bad=1
     done
     return $bad

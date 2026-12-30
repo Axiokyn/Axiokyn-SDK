@@ -2,11 +2,11 @@
 //! when it can be painted.
 
 use super::Wayland;
-use super::client::Object;
 use super::edges::Edges;
-use super::protocol::*;
 use crate::gpu;
 use crate::native::{Attributes, Edge, Event, Id, Size, Stuck, next_id};
+use axiokyn_base::wayland::client::Object;
+use axiokyn_base::wayland::protocol::*;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
@@ -57,6 +57,10 @@ pub struct Window {
     limits: Cell<[[i32; 2]; 2]>,
     /// There is no room for a larger one.
     room: Cell<[i32; 2]>,
+    /// The sizes it left by itself since the desktop last said another. The
+    /// desktop repeats the one it knows with each change of state, and that
+    /// may be one of these: it is not asking to go back to it.
+    before: RefCell<Vec<[i32; 2]>>,
 
     /// What the desktop is saying, until it ends.
     coming: Cell<Option<([i32; 2], State)>>,
@@ -138,6 +142,7 @@ impl Window {
             state: Cell::default(),
             limits: Cell::default(),
             room: Cell::default(),
+            before: RefCell::default(),
             coming: Cell::default(),
             ready: Cell::default(),
             unanswered: Cell::default(),
@@ -294,7 +299,10 @@ impl Window {
             let room = self.room.get();
             new = [0, 1].map(|i| if room[i] > 0 { new[i].min(room[i]) } else { new[i] });
         }
-        new = [0, 1].map(|i| if size[i] > 0 { size[i] } else { new[i] });
+        if state.fixed || !self.before.borrow().contains(&size) {
+            self.before.borrow_mut().clear();
+            new = [0, 1].map(|i| if size[i] > 0 { size[i] } else { new[i] });
+        }
         if !state.fixed && !self.is_stuck() {
             new = self.within(new);
             self.free.set(new);
@@ -347,7 +355,12 @@ impl Window {
     }
 
     pub fn ask_size(&self, size: Size) -> Option<[u32; 2]> {
-        let mut new = self.within(whole(size.units(self.scale.get())));
+        let mut new = whole(size.units(self.scale.get()));
+        if !self.is_stuck() {
+            let room = self.room.get();
+            new = [0, 1].map(|i| if room[i] > 0 { new[i].min(room[i]) } else { new[i] });
+        }
+        new = self.within(new);
         self.free.set(new);
         if self.is_stuck() {
             self.stick();
@@ -357,7 +370,10 @@ impl Window {
                 new[usize::from(!level)] = self.size.get()[usize::from(!level)];
             }
         }
-        if !self.state.get().fixed && self.size.replace(new) != new {
+        if !self.state.get().fixed && self.size.get() != new {
+            let mut before = self.before.borrow_mut();
+            before.retain(|s| *s != new);
+            before.push(self.size.replace(new));
             self.reshaped.set(true);
         }
         Some(self.pixels())
@@ -460,6 +476,13 @@ impl Window {
     pub fn drag(&self) {
         if let Some((top, (seat, serial))) = self.top().zip(self.desktop.seat().and_then(|s| s.pressed())) {
             top.drag(seat, serial);
+            self.tell(Event::MouseTaken);
+        }
+    }
+    pub fn show_menu(&self, [x, y]: [f64; 2]) {
+        if let Some((top, (seat, serial))) = self.top().zip(self.desktop.seat().and_then(|s| s.pressed())) {
+            let [x, y] = [x, y].map(|v| (v / self.scale()).round() as i32);
+            top.show_window_menu(seat, serial, x, y);
             self.tell(Event::MouseTaken);
         }
     }

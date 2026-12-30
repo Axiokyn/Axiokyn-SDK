@@ -30,6 +30,7 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    Menu,
 }
 
 impl From<Key> for char {
@@ -52,6 +53,7 @@ impl From<Key> for char {
             Key::End => key::END,
             Key::PageUp => key::PAGE_UP,
             Key::PageDown => key::PAGE_DOWN,
+            Key::Menu => key::MENU,
         }
     }
 }
@@ -166,7 +168,7 @@ pub fn release_modifiers() {
 pub mod pictures {
     use super::{Stage, WindowEvent, WindowPlace};
     use crate::gpu::{self, CardError, Kind, Painting};
-    use crate::screen::{PhysicalSize, Screen, WindowSize};
+    use crate::screen::{LogicalSize, PhysicalSize, Screen, WindowSize};
     use crate::window::Window;
     use std::any::Any;
     use std::cell::{Cell, RefCell};
@@ -244,6 +246,11 @@ pub mod pictures {
                 kind,
                 card: RefCell::default(),
             })
+        }
+
+        /// A size, within the least and the most of the window it shows.
+        pub fn fit(&self, size: LogicalSize) -> LogicalSize {
+            self.window.borrow().upgrade().map_or(size, |w| crate::host::fit(&w, size))
         }
 
         /// From now on the graphics card paints it. The name of the card.

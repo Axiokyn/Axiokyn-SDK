@@ -363,7 +363,8 @@ impl Base {
             (Base::Path, "drawing") => String,
             (Base::Path, "elements") => Path,
             (Base::Path, "fill" | "stroke") => Brush,
-            (Base::Path, "stroke-width") => Length,
+            // Cut in pieces this long, with this much between them.
+            (Base::Path, "stroke-width" | "stroke-dash" | "stroke-gap") => Length,
             (Base::Path, "stroke-ends") => Enum(&LINE_CAP),
             (Base::Path, "stroke-corners") => Enum(&LINE_JOIN),
             (Base::Path, "fit") => Enum(&FITTING),
@@ -460,6 +461,7 @@ pub fn key(n: &str) -> Option<char> {
         ("End", '\u{F72B}'),
         ("PageUp", '\u{F72C}'),
         ("PageDown", '\u{F72D}'),
+        ("Menu", '\u{F735}'),
     ];
     if let Some(k) = KEYS.iter().find(|k| k.0 == n) {
         return Some(k.1);

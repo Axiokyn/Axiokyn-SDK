@@ -320,6 +320,7 @@ impl Tree {
                     cap: self.num(node, path::CAP) as u32,
                     join: self.num(node, path::JOIN) as u32,
                     miter: self.num(node, path::MITER),
+                    dash: [path::DASH, path::GAP].map(|k| self.num(node, k)),
                 }))
             }
             WINDOW => {

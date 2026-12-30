@@ -542,6 +542,45 @@ fn a_text_of_many_lines() {
 }
 
 #[test]
+fn what_is_chosen_and_a_line_in_pieces() {
+    let s = show(
+        r#"export component Main is Window {
+            background: white;
+            shown <string> chosen: field.chosen-text;
+            field := Input {
+                color: black; selected-background: black; selected-color: white; font-size: 12px;
+                x: 0px; y: 0px; width: 60px; height: 20px; text: "one two";
+                init => { self.focus(); }
+            }
+            Path {
+                x: 0px; y: 20px; width: 60px; height: 20px; view-width: 60; view-height: 20;
+                stroke: black; stroke-width: 4px; stroke-dash: 10px; stroke-gap: 5px;
+                drawing: "M 0 10 H 60";
+            }
+        }"#,
+    );
+    assert_eq!(s.text("chosen"), "");
+    let tell = |event| s.window.tell_event(event);
+    use axiokyn_gui::input::key;
+    let word = |c: char| c.to_string().into();
+    tell(WindowEvent::KeyPressed { text: word(key::END) });
+    tell(WindowEvent::KeyPressed { text: word(key::SHIFT) });
+    (0..3).for_each(|_| tell(WindowEvent::KeyPressed { text: word(key::LEFT) }));
+    tell(WindowEvent::KeyReleased { text: word(key::SHIFT) });
+    s.settle();
+    assert_eq!(s.text("chosen"), "two");
+    // The middle of the line, that leaves room for its own width: ten with it
+    // and five without.
+    let mut region = axiokyn_gui::draw::Region::default();
+    region.add(axiokyn_gui::draw::Rect { x0: 0, y0: 0, x1: 400, y1: 300 });
+    let mut out = vec![0u32; 400 * 300];
+    s.window.paint(&mut out, 400, &region);
+    let row = &out[30 * 400..][..61];
+    let dark: Vec<bool> = row.iter().map(|p| p >> 24 > 0x80).collect();
+    assert_eq!(dark, (0..61).map(|x| (6..54).contains(&x) && (x - 6) % 15 < 10).collect::<Vec<_>>());
+}
+
+#[test]
 fn what_is_animated_gets_there_little_by_little() {
     let s = show(&window(
         "given <bool> far;

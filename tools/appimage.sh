@@ -4,10 +4,8 @@
 #   tools/appimage.sh APP [--fast]
 # --fast: the "fast" profile (optimized, no fat LTO): seconds after a change
 # instead of minutes, for AppImages to try out; publish without it.
-# The runtime it starts with is an AppImage type 2 one, in the SDK's
-# target/appimage-runtime-x86_64 or in $APPIMAGE_RUNTIME (get one from
-# https://github.com/AppImage/type2-runtime/releases). tools/mkappimage does
-# the rest: no appimagetool is needed.
+# The runtime it starts with is the one of tools/runtime.sh, or the file in
+# $APPIMAGE_RUNTIME. tools/mkappimage does the rest: no appimagetool is needed.
 # The program is built against this system's glibc: it runs on distributions
 # with the same one or newer.
 set -euo pipefail
@@ -17,8 +15,7 @@ app="$(cd "$1" && pwd)"
 profile=release
 [ "${2:-}" = --fast ] && profile=fast
 . "$sdk/tools/app.sh"
-runtime="${APPIMAGE_RUNTIME:-$sdk/target/appimage-runtime-x86_64}"
-[ -f "$runtime" ] || { echo "no AppImage runtime at $runtime (see the comment at the top)" >&2; exit 1; }
+runtime="${APPIMAGE_RUNTIME:-$("$sdk/tools/runtime.sh")}"
 
 (cd "$app" && cargo build --profile "$profile" --bin "$bin") &
 building=$!

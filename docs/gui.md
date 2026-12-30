@@ -55,11 +55,46 @@ only those.
 |---|---|
 | `unicode` | Where a letter, a word and a line end, which way each one is read, its alphabet; Unicode 17 |
 | `font`, `fonts` | OpenType files: letters into glyphs, their places and their drawings, in colours too; and the fonts of the system |
-| `path`, `raster`, `svg` | Shapes, their pixels, and drawings in SVG files |
-| `picture`, `png`, `deflate` | Pictures: PNG, JPEG, WebP, GIF and BMP are read, and PNG written |
+| `canvas`, `gradient` | A picture to draw on: shapes, lines, gradients, other pictures, and masks to cut them |
+| `path`, `raster`, `svg` | Shapes, their pixels, and drawings in SVG files, as the icons of a desktop are: with style sheets, gradients, clips, masks, blurs and shadows, packed too (`.svgz`); not their texts |
+| `picture`, `png`, `deflate` | Pictures: PNG, JPEG, WebP, GIF and BMP are read (`read_small`: made small meanwhile, without holding the large one), and PNG written, with its texts |
 | `bus` | D-Bus: notifications, the panel's icon, portals, one instance (Linux) |
+| `wayland` | The desktop on Wayland, spoken to directly: for a program without a window of the engine too (Linux) |
+| `sys`, `maths` | What is asked of the system that Rust has not (Linux); two functions that would tie a program to a new glibc |
 | `win` | What Windows is asked: COM, the registry, a window nobody sees (Windows) |
 | `library`, `map`, `url` | The system's libraries, files read where they are, `file://` addresses |
+
+### An app that draws on its own
+
+For one that paints every pixel of its windows, `canvas` is enough, without the
+engine: `axiokyn-base = { path = "../Axiokyn-SDK/crates/base" }`.
+
+```rust
+use axiokyn_base::{canvas::*, svg::Drawing};
+
+let mut page = Pixmap::new(320, 200)?;
+let mut paint = Paint::default();
+paint.set_color(Color::from_rgba8(40, 120, 255, 255));
+let mut path = PathBuilder::new();
+path.move_to(20.0, 20.0);
+path.line_to(120.0, 20.0);
+path.line_to(70.0, 90.0);
+path.close();
+page.fill_path(&path.finish()?, &paint, FillRule::Winding, Transform::identity(), None);
+
+let icon = Pixmap::from_vec(Drawing::read(&file)?.paint_inside([48, 48]), 48, 48)?;
+page.draw_pixmap(140, 20, icon.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+```
+
+- **Coming from tiny-skia** is to change where the names are taken from. Its
+  colours are the same; at the borders each pixel has exactly the part of it
+  that is covered.
+- **Letters:** `fonts::named("sans-serif", 400)` says the file, `font::Font`
+  reads it, and `Font::draw` gives each glyph as how much it covers of each
+  pixel. Kept by glyph and size, a text is only to put them one beside the
+  other: `width_at`, and `kerning` for the pairs that go closer.
+- **What moves a lot** is quicker as a mask made once (`Mask::of_path`) than as a
+  path filled every time.
 
 ### Who paints
 
@@ -102,6 +137,10 @@ export component Greeting is Box {
   `Timer`, `Down` and `Across` (one thing after another). Anything else
   (buttons, lists, scroll bars) is a component of the design. `types.rs` has
   every property of each one.
+- **Lines in pieces:** a `Path` with `stroke-dash` and `stroke-gap`, how long
+  each piece is and how far it is from the next one.
+- **What is chosen** in an `Input` is its `chosen-text`: for an app that has a
+  menu or a key of its own for it.
 - **`LongList`:** a component with this name that is a `Mover`. Of a `for`
   right inside it only the rows in sight exist, one under another, so a list
   can have any length.
@@ -190,7 +229,8 @@ The crates have tests (`crates/gui-build/tests/designs.rs` compiles small
 designs and runs them without a screen; the tables of Unicode are tried with
 the ones it publishes, `tools/unicode.py --test`), and `tools/check.sh` draws
 every page of the gallery, by the processor, OpenGL and Vulkan. `cargo run -p axiokyn-kit-build --example check` reads a design
-in less than a second and says what is wrong with it.
+in less than a second and says what is wrong with it; for a design that does
+not use the kit, `cargo run -p axiokyn-gui-build --example design -- FILE.ui`.
 
 ## Worth knowing
 
@@ -207,4 +247,10 @@ in less than a second and says what is wrong with it.
 - Redoing leaves the caret after what was redone.
 - A screen reader is not told of a picture without a `reader-role: image` and
   a name.
+- If the element with the keyboard goes away or is hidden, nobody has it, and
+  the shortcuts of the window stop: give it to another one before that.
+- The icons of a theme can take their colours from the desktop:
+  `gui::Image::from_styled_svg(file, ".ColorScheme-Text{color:#fff}")`.
+- The menu of the desktop for a window (move, close, always on top) is
+  `kit::window_drag::show_menu`.
 - A partial repaint paints exactly what a whole one would.

@@ -1,4 +1,9 @@
-//! Deflate, what is inside a zlib stream (RFC 1950 and 1951), both ways.
+//! Deflate, what is inside a zlib stream (RFC 1950 and 1951), both ways; and
+//! inside a gzip file (RFC 1952), to read.
+
+mod pack;
+
+pub use pack::pack;
 
 /// The number of bits after each code of a length or a distance, and where it
 /// begins.
@@ -42,7 +47,16 @@ impl<'a> Bits<'a> {
     pub(crate) fn new(data: &'a [u8]) -> Self {
         Self { data, at: 0, have: 0, bits: 0 }
     }
+    #[inline]
     fn fill(&mut self) {
+        // As many as there is room for; the ones that are left over are written
+        // again, the same, the next time.
+        if let Some(next) = self.data.get(self.at..).and_then(|d| d.first_chunk()) {
+            self.bits |= u64::from_le_bytes(*next) << self.have;
+            self.at += (63 - self.have as usize) / 8;
+            self.have |= 56;
+            return;
+        }
         while self.have <= 48 {
             // Past the end there are zeros: `take` tells when they are used.
             self.bits |= (self.data.get(self.at).copied().unwrap_or(0) as u64) << self.have;
@@ -50,6 +64,7 @@ impl<'a> Bits<'a> {
             self.have += 8;
         }
     }
+    #[inline]
     pub(crate) fn take(&mut self, n: u32) -> Option<u32> {
         if self.have < n {
             self.fill();
@@ -58,11 +73,19 @@ impl<'a> Bits<'a> {
         self.drop(n)?;
         Some(v as u32)
     }
+    #[inline]
     fn drop(&mut self, n: u32) -> Option<()> {
         self.bits >>= n;
         self.have -= n;
         // The bytes taken that were not there.
-        (self.at <= self.data.len() + self.have as usize / 8).then_some(())
+        (self.at <= self.data.len() || self.at <= self.data.len() + self.have as usize / 8).then_some(())
+    }
+    /// So many whole bytes, from the next one that begins.
+    fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
+        let from = self.at - self.have as usize / 8;
+        let own = self.data.get(from..from + n)?;
+        *self = Self { data: self.data, at: from + n, have: 0, bits: 0 };
+        Some(own)
     }
 }
 
@@ -113,6 +136,7 @@ impl Codes {
         Some(Self { quick, fast, counts, symbols })
     }
 
+    #[inline(always)]
     pub(crate) fn next(&self, b: &mut Bits) -> Option<u16> {
         if b.have < 15 {
             b.fill();
@@ -122,6 +146,11 @@ impl Codes {
             b.drop(bits as u32)?;
             return Some(symbol);
         }
+        self.long(b)
+    }
+
+    #[inline(never)]
+    fn long(&self, b: &mut Bits) -> Option<u16> {
         let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
         for bits in 1..16 {
             code |= (b.bits >> (bits - 1)) as i32 & 1;
@@ -145,9 +174,31 @@ pub fn unpack(data: &[u8], most: usize) -> Option<Vec<u8>> {
     if method & 15 != 8 || !(*method as u32 * 256 + *flags as u32).is_multiple_of(31) || flags & 32 != 0 {
         return None;
     }
-    let mut b = Bits::new(rest);
+    inflate(rest, most)
+}
+
+/// The same, of a gzip file.
+pub fn unzip(file: &[u8], most: usize) -> Option<Vec<u8>> {
+    let [0x1f, 0x8b, 8, flags, _, _, _, _, _, _, rest @ ..] = file else { return None };
+    let mut rest = rest;
+    if flags & 4 != 0 {
+        let [a, b, more @ ..] = rest else { return None };
+        rest = more.get(u16::from_le_bytes([*a, *b]) as usize..)?;
+    }
+    // Its name, and a note.
+    for flag in [8, 16] {
+        if flags & flag != 0 {
+            rest = &rest[rest.iter().position(|b| *b == 0)? + 1..];
+        }
+    }
+    inflate(if flags & 2 != 0 { rest.get(2..)? } else { rest }, most)
+}
+
+fn inflate(data: &[u8], most: usize) -> Option<Vec<u8>> {
+    let mut bits = Bits::new(data);
     let mut out: Vec<u8> = Vec::with_capacity(most.min(1 << 24));
     loop {
+        let b = &mut bits;
         let last = b.take(1)?;
         let (lengths, distances) = match b.take(2)? {
             0 => {
@@ -156,18 +207,18 @@ pub fn unpack(data: &[u8], most: usize) -> Option<Vec<u8>> {
                 if b.take(16)? != !n & 0xffff || out.len() + n as usize > most {
                     return None;
                 }
-                for _ in 0..n {
-                    out.push(b.take(8)? as u8);
-                }
+                out.extend_from_slice(b.bytes(n as usize)?);
                 if last == 1 {
                     return Some(out);
                 }
                 continue;
             }
             1 => fixed(),
-            2 => written(&mut b)?,
+            2 => written(b)?,
             _ => return None,
         };
+        // (Of its own, for it to be in the processor and not in memory.)
+        let mut b = Bits { ..bits };
         loop {
             let symbol = lengths.next(&mut b)?;
             match symbol {
@@ -182,31 +233,45 @@ pub fn unpack(data: &[u8], most: usize) -> Option<Vec<u8>> {
                         return None;
                     }
                     let at = out.len() - back;
-                    if back >= n {
-                        out.extend_from_within(at..at + n);
-                    } else {
-                        // It repeats what it is writing.
-                        (at..at + n).for_each(|i| out.push(out[i]));
+                    if back == 1 {
+                        out.resize(out.len() + n, out[at]);
+                        continue;
+                    }
+                    // It may repeat what it is writing.
+                    let mut left = n;
+                    while left > 0 {
+                        let now = left.min(back);
+                        out.extend_from_within(at..at + now);
+                        left -= now;
                     }
                 }
                 _ => return None,
             }
         }
+        bits = b;
         if last == 1 {
             return Some(out);
         }
     }
 }
 
-fn fixed() -> (Codes, Codes) {
+/// How long the codes everyone knows are.
+fn known() -> ([u8; 288], [u8; 30]) {
     let mut lengths = [8u8; 288];
     lengths[144..256].fill(9);
     lengths[256..280].fill(7);
-    (Codes::new(&lengths, FAST).unwrap(), Codes::new(&[5; 30], FAST).unwrap())
+    (lengths, [5; 30])
+}
+
+/// In what order the lengths of the codes of the lengths come.
+const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+fn fixed() -> (Codes, Codes) {
+    let (lengths, distances) = known();
+    (Codes::new(&lengths, FAST).unwrap(), Codes::new(&distances, FAST).unwrap())
 }
 
 fn written(b: &mut Bits) -> Option<(Codes, Codes)> {
-    const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
     let (n, d, c) = (b.take(5)? as usize + 257, b.take(5)? as usize + 1, b.take(4)? as usize + 4);
     let mut lengths = [0; 19];
     for i in &ORDER[..c] {
@@ -229,94 +294,6 @@ fn written(b: &mut Bits) -> Option<(Codes, Codes)> {
     Some((Codes::new(&all[..n], FAST)?, Codes::new(&all[n..], FAST)?))
 }
 
-/// Packs it, with its zlib header: with the codes everyone knows, which is
-/// quick and enough for a picture of a window.
-pub fn pack(data: &[u8]) -> Vec<u8> {
-    let mut out = Writer { out: vec![0x78, 0x01], have: 0, bits: 0 };
-    out.put(1, 1);
-    out.put(1, 2);
-    let symbol = |out: &mut Writer, s: u32| match s {
-        0..=143 => out.code(0x30 + s, 8),
-        144..=255 => out.code(0x190 + s - 144, 9),
-        256..=279 => out.code(s - 256, 7),
-        _ => out.code(0xc0 + s - 280, 8),
-    };
-    let find = |table: &[(u16, u8)], v: usize| table.partition_point(|x| x.0 as usize <= v) - 1;
-    // Where these four bytes were last seen.
-    let mut seen = vec![usize::MAX; 1 << 15];
-    let place = |i: usize| {
-        let v = u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
-        (v.wrapping_mul(0x9e37_79b1) >> 17) as usize
-    };
-    let mut i = 0;
-    while i < data.len() {
-        let mut n = 0;
-        if i + 4 <= data.len() {
-            let from = std::mem::replace(&mut seen[place(i)], i);
-            if from < i && i - from <= 32768 {
-                let most = (data.len() - i).min(258);
-                n = (0..most).take_while(|&k| data[from + k] == data[i + k]).count();
-                if n >= 4 {
-                    let l = if n == 258 { 28 } else { find(&LENGTHS[..28], n) };
-                    symbol(&mut out, 257 + l as u32);
-                    out.put((n - LENGTHS[l].0 as usize) as u32, LENGTHS[l].1 as u32);
-                    let d = find(&DISTANCES, i - from);
-                    out.code(d as u32, 5);
-                    out.put((i - from - DISTANCES[d].0 as usize) as u32, DISTANCES[d].1 as u32);
-                }
-            }
-        }
-        if n < 4 {
-            symbol(&mut out, data[i] as u32);
-            n = 1;
-        }
-        // (Some of what is jumped over is remembered too.)
-        let next = i + n;
-        for k in (i + 1..next).step_by(4).filter(|k| k + 4 <= data.len()) {
-            seen[place(k)] = k;
-        }
-        i = next;
-    }
-    symbol(&mut out, 256);
-    out.put(0, (8 - out.have % 8) % 8);
-    let mut out = out.out;
-    out.extend(adler(data).to_be_bytes());
-    out
-}
-
-struct Writer {
-    out: Vec<u8>,
-    have: u32,
-    bits: u64,
-}
-
-impl Writer {
-    fn put(&mut self, v: u32, n: u32) {
-        self.bits |= (v as u64) << self.have;
-        self.have += n;
-        while self.have >= 8 {
-            self.out.push(self.bits as u8);
-            self.bits >>= 8;
-            self.have -= 8;
-        }
-    }
-    fn code(&mut self, v: u32, n: u32) {
-        self.put(v.reverse_bits() >> (32 - n), n);
-    }
-}
-
-fn adler(data: &[u8]) -> u32 {
-    let (mut a, mut b) = (1u32, 0u32);
-    for part in data.chunks(5552) {
-        for v in part {
-            a += *v as u32;
-            b += a;
-        }
-        (a, b) = (a % 65521, b % 65521);
-    }
-    b << 16 | a
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,10 +308,33 @@ mod tests {
         .take(70_000)
         .collect();
         let text = "the same words, the same words again, and once more the same words".repeat(400);
-        for data in [&b""[..], b"a", b"aaaaaaaaaaaaaaaaaaaaaaaaaaaa", &vec![0; 100_000], &noisy, text.as_bytes()] {
+        // Each byte as many times as the two before it: codes that would be of
+        // more than fifteen bits. And more than one block of it.
+        let (mut rare, mut some, mut more) = (Vec::new(), 1, 1);
+        for byte in 0..24 {
+            rare.extend(std::iter::repeat_n(byte, some));
+            (some, more) = (more, some + more);
+        }
+        let n = rare.len();
+        (0..n).for_each(|i| rare.swap(i, i.wrapping_mul(7919 * 7907) % n));
+        let all = [&b""[..], b"a", b"aaaaaaaaaaaaaaaaaaaaaaaaaaaa", &vec![0; 100_000], &noisy, text.as_bytes(), &rare];
+        for data in all {
             assert!(unpack(&pack(data), data.len()).as_deref() == Some(data), "{}", data.len());
         }
         assert!(pack(text.as_bytes()).len() < text.len() / 20);
+    }
+
+    #[test]
+    fn a_gzip_file() {
+        let text = b"some words to pack, some words to pack";
+        let whole = pack(text);
+        let inside = &whole[2..whole.len() - 4];
+        let head = |flags| [0x1f, 0x8b, 8, flags, 0, 0, 0, 0, 0, 3];
+        assert_eq!(unzip(&[&head(0)[..], inside, &[0; 8]].concat(), 100).as_deref(), Some(&text[..]));
+        let all = [&head(2 | 4 | 8 | 16)[..], &[2, 0, 7, 7], b"name\0", b"note\0", &[1, 2], inside].concat();
+        assert_eq!(unzip(&all, 100).as_deref(), Some(&text[..]));
+        (0..all.len() - 1).for_each(|n| assert!(unzip(&all[..n], 100).is_none(), "cut at {n}"));
+        assert!(unzip(&whole, 100).is_none());
     }
 
     #[test]

@@ -776,6 +776,17 @@ impl Window {
         const TITLE: Word = 2;
         self.drag_by(TITLE);
     }
+    /// The desktop's own menu for it, at a place of the window in pixels.
+    pub fn show_menu(&self, [x, y]: [f64; 2]) {
+        const SHOW_THE_MENU: u32 = 0x313;
+        let Some([left, top]) = self.position() else { return };
+        self.0.buttons.set(0);
+        self.0.tell(Event::MouseTaken);
+        // SAFETY: only numbers.
+        unsafe { ReleaseCapture() };
+        let [x, y] = [left + x as i32, top + y as i32];
+        self.0.post(SHOW_THE_MENU, 0, (y << 16 | x & 0xffff) as Long);
+    }
     pub fn drag_edge(&self, e: Edge) {
         self.drag_by(match e {
             Edge::Left => 10,

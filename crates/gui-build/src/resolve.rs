@@ -818,6 +818,7 @@ impl Design {
                 self.found_prop(open)
             }
             (Base::Text | Base::Input, "letter-sizes") => item(func::LETTER_SIZES, structure("FontMetrics")),
+            (Base::Input, "chosen-text") => item(func::CHOSEN_TEXT, Type::String),
             (Base::Global, _) => return error(at, format!("it has no {n}")),
             (_, "window-position") => item(func::WINDOW_POSITION, structure("Point")),
             _ => match self.own(p.node, n) {

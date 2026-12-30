@@ -203,8 +203,20 @@ impl<'a> Font<'a> {
         self.widths.i16(at).unwrap_or(0)
     }
 
+    /// Its name of a kind: in English, if it has it.
+    pub fn name(&self, kind: u16) -> Option<String> {
+        let mut all = self.names_in(kind);
+        let english = all.iter().position(|n| n.0).unwrap_or(0);
+        (english < all.len()).then(|| all.swap_remove(english).1)
+    }
+
     /// Its names of a kind, in all the languages it has them.
     pub fn names(&self, kind: u16) -> Vec<String> {
+        self.names_in(kind).into_iter().map(|n| n.1).collect()
+    }
+
+    /// The same, and if each one is in English.
+    fn names_in(&self, kind: u16) -> Vec<(bool, String)> {
         let Some(t) = self.table(b"name") else { return Vec::new() };
         let one = |i: usize| {
             let at = 6 + i * 12;
@@ -214,15 +226,17 @@ impl<'a> Font<'a> {
             if t.u16(at + 6)? != kind {
                 return None;
             }
-            match platform {
+            let text = match platform {
                 0 | 3 => {
                     let units = text.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]]));
-                    char::decode_utf16(units).collect::<Result<_, _>>().ok()
+                    char::decode_utf16(units).collect::<Result<_, _>>().ok()?
                 }
                 // An old one, of which only the letters everyone has are sure.
-                1 if text.is_ascii() => String::from_utf8(text.to_vec()).ok(),
-                _ => None,
-            }
+                1 if text.is_ascii() => String::from_utf8(text.to_vec()).ok()?,
+                _ => return None,
+            };
+            let language = t.u16(at + 4)?;
+            Some((if platform == 3 { language & 0x3ff == 9 } else { language == 0 }, text))
         };
         (0..t.u16(2).unwrap_or(0) as usize).filter_map(one).collect()
     }

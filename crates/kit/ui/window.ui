@@ -108,6 +108,8 @@ export component DragArea is Touch {
 export component TitleBar is Box {
     given <string> title;
     given <image> icon: Icons.settings;
+    given <color> tint: Theme.accent;    // transparent: the icon has its own colours
+    given <bool> settings: false;        // the gear, in an app's own window
     given <length> corner: 0px;
     height: 38px;
     DragArea { }
@@ -117,16 +119,24 @@ export component TitleBar is Box {
         width: 16px;
         height: 16px;
         source: root.icon;
-        recolor: Theme.accent;
+        recolor: root.tint;
     }
     UiText {
         x: 41px;
         y: floor((38px - self.font-line) / 2px) * 1px;
-        width: max(0px, buttons.x - 12px - self.x);
+        width: max(0px, buttons.x - 12px - (root.settings ? 32px : 0px) - self.x);
         text: root.title;
         font-size: 14px;
         font-weight: 600;
         overflow: cut-short;
+    }
+    if root.settings: IconButton {
+        x: buttons.x - 6px - self.width;
+        y: 3px;
+        icon-size: 16px;
+        icon: Icons.settings;
+        tooltip: @say("Kit" => "Settings");
+        clicked => { Shell.open-settings(); }
     }
     buttons := WindowButtons {
         corner: root.corner;

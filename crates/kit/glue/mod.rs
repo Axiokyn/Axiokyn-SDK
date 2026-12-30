@@ -45,7 +45,7 @@ pub use axiokyn_gui::native::{Edge, Stuck};
 pub use axiokyn_kit::desktop::{media, notify, open, tray_menu};
 pub use axiokyn_kit::file_dialog::Request as FileRequest;
 pub use axiokyn_kit::i18n::{tr, trf};
-pub use axiokyn_kit::{AppInfo, app_icons, base, panic_guard, paths};
+pub use axiokyn_kit::{AppInfo, app_icons, base, keys, panic_guard, paths};
 use frame::Frame;
 pub use frame::KitWindow;
 pub use axiokyn_kit::picks::reorder;
@@ -273,6 +273,12 @@ impl Kit {
     /// The app's window.
     pub fn window(&self) -> &MainWindow {
         &self.0.window
+    }
+
+    /// Only a picture of the window is being taken (tools/shot.sh): there is
+    /// no desktop to ask for anything, and nothing to change in it.
+    pub fn is_picture(&self) -> bool {
+        self.0.offscreen
     }
 
     fn weak(&self) -> Weak<Inner> {

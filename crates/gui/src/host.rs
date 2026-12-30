@@ -327,6 +327,13 @@ impl Known {
         let some = |v: f32| if v == 0.0 { 10.0 } else { v };
         [self.min, self.max].map(|s| s.map(|s| told(LogicalSize::new(some(s.width), some(s.height)))))
     }
+    /// A window as large as it could be stays so when it can be larger: one
+    /// that ends where its content does grows with it.
+    fn kept_whole(&self, now: LogicalSize, new: &Self) -> LogicalSize {
+        let Some((old, new)) = self.max.zip(new.max) else { return now };
+        let one = |v: f32, old: f32, new: f32| if v > old - 1.0 { v.max(new) } else { v };
+        LogicalSize::new(one(now.width, old.width, new.width), one(now.height, old.height, new.height))
+    }
     /// The size within the limits; the least one wins.
     fn fit(&self, mut s: LogicalSize, scale: f32) -> LogicalSize {
         if let Some(m) = self.max {
@@ -338,6 +345,11 @@ impl Known {
         }
         s
     }
+}
+
+/// A size, within what the design says of a window.
+pub(crate) fn fit(w: &Window, s: LogicalSize) -> LogicalSize {
+    Known::new(w).fit(s, w.scale())
 }
 
 struct Native {
@@ -587,7 +599,7 @@ impl Place {
             let [least, most] = t.limits();
             n.set_limits(least, most, t.resizable());
             let now = self.waiting.get().unwrap_or_else(|| w.size().to_logical(w.scale()));
-            let fits = t.fit(now, w.scale());
+            let fits = t.fit(old.kept_whole(now, &t), w.scale());
             if fits != now {
                 self.ask_size(n, fits);
             }

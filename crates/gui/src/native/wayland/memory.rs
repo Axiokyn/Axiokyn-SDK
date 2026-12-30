@@ -1,9 +1,9 @@
 //! The frames the processor paints, in memory the desktop sees too.
 
-use super::protocol::*;
 use super::window::Window;
 use crate::draw::Region;
 use crate::native::sys::Shared;
+use axiokyn_base::wayland::protocol::*;
 use std::cell::Cell;
 use std::os::fd::AsFd;
 use std::rc::Rc;

@@ -6,14 +6,16 @@
 
 mod wire;
 
+use crate::sys;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak, mpsc};
 use std::time::Duration;
-pub use wire::{Kind, Message, Value, types};
+pub use wire::{Handle, Kind, Message, Value, types};
 
 /// Why something was not done, by the name it has on the bus.
 #[derive(Clone, PartialEq, Debug)]
@@ -207,9 +209,12 @@ impl Bus {
     }
 
     fn send(&self, m: &Message, serial: u32) -> Result<(), Error> {
-        let bytes = m.write(serial).ok_or_else(|| Error::wrong("a message that cannot be written"))?;
+        let (bytes, files) = m.write(serial).ok_or_else(|| Error::wrong("a message that cannot be written"))?;
         let mut out = lock(&self.0.out);
-        out.write_all(&bytes).map_err(|e| {
+        let files: Vec<_> = files.iter().map(|f| f.0.as_raw_fd()).collect();
+        // The files go with the first bytes.
+        let sent = if files.is_empty() { Ok(0) } else { sys::send_files(&*out, &bytes, &files) };
+        sent.and_then(|n| out.write_all(&bytes[n..])).map_err(|e| {
             // After half of a message there cannot be another.
             let _ = out.shutdown(std::net::Shutdown::Both);
             e.into()
@@ -441,7 +446,9 @@ fn greet(mut s: UnixStream) -> Result<UnixStream, Error> {
             return Err(Error::new("AuthFailed", "the bus does not let it in"));
         }
     }
-    s.write_all(b"BEGIN\r\n")?;
+    // (It may not want files. Nothing else needs them.)
+    s.write_all(b"NEGOTIATE_UNIX_FD\r\nBEGIN\r\n")?;
+    line(&mut s)?;
     Ok(s)
 }
 
@@ -661,7 +668,7 @@ mod tests {
         let b = Bus::over(b).unwrap();
         let (tx, rx) = mpsc::channel();
         b.listen(Signals::default(), move |_, m| tx.send(m.int(0)).unwrap()).unwrap();
-        let one = |n: i32| Message::signal("/a", "x.Y", "C", vec![n.into()]).write(1).unwrap();
+        let one = |n: i32| Message::signal("/a", "x.Y", "C", vec![n.into()]).write(1).unwrap().0;
         let mut long = one(1);
         let body = wire::MOST as u32;
         long[4..8].copy_from_slice(&body.to_le_bytes());
@@ -670,6 +677,27 @@ mod tests {
             a.write_all(&m).unwrap();
         }
         assert_eq!([rx.recv_timeout(PATIENCE), rx.recv_timeout(PATIENCE)], [Ok(2), Ok(3)]);
+    }
+
+    #[test]
+    fn a_file_goes_with_it() {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let a = Bus::over(a).unwrap();
+        let (mut read, write) = io::pipe().unwrap();
+        let body = vec!["a".into(), Value::file(write), Value::file(io::pipe().unwrap().1)];
+        a.signal("/a", "x.Y", "C", body).unwrap();
+        // Ours is closed, and there is still one: on its way.
+        let end = std::thread::spawn(move || read.read(&mut [0]).unwrap());
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(!end.is_finished());
+        let mut bytes = vec![0; 16];
+        b.read_exact(&mut bytes).unwrap();
+        bytes.resize(wire::length(&bytes).unwrap(), 0);
+        b.read_exact(&mut bytes[16..]).unwrap();
+        // Who does not take it lets go of it.
+        assert_eq!(end.join().unwrap(), 0);
+        let m = Message::read(&bytes).unwrap();
+        assert_eq!((&*m.signature, &m.body[1..]), ("shh", &[0u32.into(), 1u32.into()][..]));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes crates/gui/src/native/wayland/protocol.rs, the parts of Wayland's
-protocols the windows use, from the XML files wayland and wayland-protocols
+"""Writes crates/base/src/wayland/protocol.rs, the parts of Wayland's
+protocols that are used, from the XML files wayland and wayland-protocols
 install in /usr/share, and the ones of tools/protocols, that nobody installs. `--check` only says whether it is up to date.
 
 For something else of a protocol: add its interface below and run this.
@@ -13,7 +13,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "crates/gui/src/native/wayland/protocol.rs"
+OUT = ROOT / "crates/base/src/wayland/protocol.rs"
 SHARE = pathlib.Path("/usr/share")
 MORE = SHARE / "wayland-protocols"
 

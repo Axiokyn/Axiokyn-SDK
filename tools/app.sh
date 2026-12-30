@@ -13,3 +13,10 @@ fi
 # Where cargo builds it: the workspace's folder, above or in $app.
 workspace="$(dirname "$(cd "$app" && cargo locate-project --workspace --message-format plain)")"
 target="${CARGO_TARGET_DIR:-$workspace/target}"
+# What an app says of itself in its Cargo.toml, all of it optional:
+#   [workspace.metadata.axiokyn]
+#   window = "snip-settings"     the program with the window, if it is another
+#   systems = "linux"            it is only for Linux
+said() { sed -n "/^\\[workspace.metadata.axiokyn\\]/,/^\\[/s/^$1 = \"\\(.*\\)\"\$/\\1/p" "$workspace/Cargo.toml"; }
+window="$(said window)"
+window="${window:-$bin}"

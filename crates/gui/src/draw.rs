@@ -4,6 +4,7 @@
 //! every division goes to the nearest value.
 
 use crate::value::{self, Brush, Color};
+use axiokyn_base::maths::hypot;
 use std::ops::Range;
 
 /// 0xAARRGGBB, the colours multiplied by the alpha: what windows want.
@@ -197,7 +198,7 @@ impl End {
         if across <= 0.0 {
             return 1.0;
         }
-        (self.radius + 0.5 - across.hypot(self.away)).clamp(0.0, 1.0)
+        (self.radius + 0.5 - hypot(across, self.away)).clamp(0.0, 1.0)
     }
 
     /// The first pixel with its middle at most this far from the centre.
@@ -470,6 +471,13 @@ impl Paint {
     pub fn is_clear(&self) -> bool {
         matches!(self, Self::Solid(c) if c >> 24 == 0)
     }
+    /// The one of a whole row, if all of it has the same.
+    fn of_row(&self, x: i32, y: i32) -> Option<Pixel> {
+        match self {
+            Self::Solid(c) => Some(*c),
+            Self::Gradient(g) => g.is_level().then(|| g.colors[g.index(x, y)]),
+        }
+    }
 }
 
 impl Source for Paint {
@@ -528,7 +536,7 @@ impl Gradient {
             }
             value::Shape::Circle(x, y, radius) => {
                 let [x, y] = if x.is_nan() { [w / 2.0, h / 2.0] } else { [x * unit, y * unit] };
-                let to_corner = x.max(w - x).hypot(y.max(h - y));
+                let to_corner = hypot(x.max(w - x), y.max(h - y));
                 let radius = if radius >= 0.0 { radius * unit } else { to_corner }.max(1e-3);
                 (Way::Circle { center: [area.x0 + x - 0.5, area.y0 + y - 0.5], radius }, radius)
             }
@@ -541,6 +549,11 @@ impl Gradient {
         Self { way, colors, opaque }
     }
 
+    /// It goes straight up or down.
+    fn is_level(&self) -> bool {
+        matches!(self.way, Way::Line { across, .. } if across.abs() < 1e-7)
+    }
+
     fn nearest(&self, at: f32) -> usize {
         (at.clamp(0.0, 1.0) * (self.colors.len() - 1) as f32 + 0.5) as usize
     }
@@ -549,7 +562,7 @@ impl Gradient {
         let (x, y) = (x as f32, y as f32);
         self.nearest(match self.way {
             Way::Line { start, across, down } => start + x * across + y * down,
-            Way::Circle { center: [cx, cy], radius } => (x - cx).hypot(y - cy) / radius,
+            Way::Circle { center: [cx, cy], radius } => hypot(x - cx, y - cy) / radius,
         })
     }
 }
@@ -568,10 +581,8 @@ fn color_at(stops: &[(f32, Pixel)], at: f32) -> Pixel {
 
 impl Source for Gradient {
     fn line(&self, x: i32, y: i32, out: &mut [Pixel]) {
-        if let Way::Line { across, .. } = self.way {
-            if across.abs() < 1e-7 {
-                return Solid(self.colors[self.index(x, y)]).line(x, y, out);
-            }
+        if self.is_level() {
+            return Solid(self.colors[self.index(x, y)]).line(x, y, out);
         }
         for (x, p) in (x..).zip(out) {
             let c = self.colors[self.index(x, y)];
@@ -603,13 +614,32 @@ pub struct Stencil<'a> {
     pub paint: &'a Paint,
 }
 
+/// The pixels of a mask that are looked at once.
+const TOGETHER: usize = 16;
+
 impl Source for Stencil<'_> {
     fn line(&self, x: i32, y: i32, out: &mut [Pixel]) {
         let from = (y - self.area.y0) * self.area.width() + x - self.area.x0;
-        let mask = &self.mask[from as usize..];
-        for ((x, p), &m) in (x..).zip(out).zip(mask) {
-            if m > 0 {
-                *p = over(*p, scale(self.paint.at(x, y), m as u32));
+        let mask = &self.mask[from as usize..][..out.len()];
+        let level = self.paint.of_row(x, y);
+        for ((x, out), mask) in (x..).step_by(TOGETHER).zip(out.chunks_mut(TOGETHER)).zip(mask.chunks(TOGETHER)) {
+            // Most of a large one is all in or all out.
+            match mask.try_into().map(u128::from_ne_bytes) {
+                Ok(0) => continue,
+                Ok(u128::MAX) => match level {
+                    Some(c) => Solid(c).line(x, y, out),
+                    None => self.paint.line(x, y, out),
+                },
+                _ => match level {
+                    Some(c) => out.iter_mut().zip(mask).for_each(|(p, m)| *p = over(*p, scale(c, *m as u32))),
+                    None => {
+                        for ((x, p), &m) in (x..).zip(out).zip(mask) {
+                            if m > 0 {
+                                *p = over(*p, scale(self.paint.at(x, y), m as u32));
+                            }
+                        }
+                    }
+                },
             }
         }
     }
@@ -745,6 +775,42 @@ mod tests {
         let region = [Rect::new(0, 0, w, h)];
         Canvas { pixels: &mut pixels, stride: w as usize, region: &region }.paint(region[0], &[], what);
         pixels.chunks(w as usize).map(|r| r.iter().map(|p| p >> 24).collect()).collect()
+    }
+
+    #[test]
+    fn a_mask_together_is_as_pixel_by_pixel() {
+        let gradient = |angle, end| value::Gradient {
+            shape: value::Shape::Linear(angle),
+            stops: [(0.0, Color::argb(end, 255, 40, 3)), (1.0, Color::argb(end, 9, 80, 250))]
+                .map(|(position, color)| value::Stop { position, color })
+                .into(),
+        };
+        let area = Rect::new(3, 2, 3 + 83, 2 + 6);
+        let new = |b| Paint::new(&b, 255, &area.into(), 1.0);
+        let paints = [
+            new(Brush::Solid(Color::argb(255, 1, 2, 3))),
+            new(Brush::Solid(Color::argb(90, 200, 100, 50))),
+            new(Brush::Gradient(gradient(180.0, 255).into())),
+            new(Brush::Gradient(gradient(90.0, 120).into())),
+            new(Brush::Gradient(gradient(30.0, 255).into())),
+        ];
+        // Full, empty and in between, in runs as long as whole ones and not.
+        let mask: Vec<u8> =
+            (0..83 * 6).map(|i: i32| [0, 255, (i * 37 % 256) as u8, 255][(i / 23 % 4) as usize]).collect();
+        for paint in &paints {
+            let what = Stencil { key: Key::Curve(0), mask: &mask, area, paint };
+            for y in area.y0..area.y1 {
+                for x in [area.x0, area.x0 + 9] {
+                    let before: Vec<Pixel> = (x..area.x1).map(|x| 0xff00_0000 | (x * 77 + y) as u32).collect();
+                    let mut out = before.clone();
+                    what.line(x, y, &mut out);
+                    for ((x, p), out) in (x..).zip(before).zip(out) {
+                        let m = mask[((y - area.y0) * area.width() + x - area.x0) as usize];
+                        assert_eq!(out, over(p, scale(paint.at(x, y), m as u32)));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

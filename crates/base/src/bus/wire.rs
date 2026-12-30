@@ -1,6 +1,19 @@
 //! What goes through the bus: values with their types, and messages.
 
 use super::{Answer, Error};
+use std::os::fd::OwnedFd;
+use std::sync::Arc;
+
+/// An open file that goes to another program. Two are the same one if they
+/// come from the same [`Value::file`].
+#[derive(Clone, Debug)]
+pub struct Handle(pub(super) Arc<OwnedFd>);
+
+impl PartialEq for Handle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 /// A value; those with others inside know what types they can be, also when
 /// they have none.
@@ -26,6 +39,8 @@ pub enum Value {
     Map(String, Vec<(Value, Value)>),
     Struct(Vec<Value>),
     Variant(Box<Value>),
+    /// Only to be sent: one that comes is let go of, and its number is left.
+    File(Handle),
 }
 
 macro_rules! from {
@@ -40,6 +55,9 @@ impl Value {
     /// A variant with it.
     pub fn any(v: impl Into<Self>) -> Self {
         Self::Variant(Box::new(v.into()))
+    }
+    pub fn file(f: impl Into<OwnedFd>) -> Self {
+        Self::File(Handle(Arc::new(f.into())))
     }
     pub fn texts<T: Into<String>>(all: impl IntoIterator<Item = T>) -> Self {
         Self::List("s".into(), all.into_iter().map(|t| Self::Text(t.into())).collect())
@@ -115,6 +133,7 @@ impl Value {
             Self::Path(_) => "o",
             Self::Signature(_) => "g",
             Self::Variant(_) => "v",
+            Self::File(_) => "h",
             Self::Bytes(_) => "ay",
             Self::List(of, _) => return format!("a{of}"),
             Self::Map(of, _) => return format!("a{{{of}}}"),
@@ -141,6 +160,10 @@ impl Value {
             Self::Signature(t) => {
                 w.0.push(t.len().try_into().ok()?);
                 w.text(t)?;
+            }
+            Self::File(f) => {
+                w.number((w.1.len() as u32).to_le_bytes());
+                w.1.push(f.clone());
             }
             Self::Variant(v) => {
                 Self::Signature(v.signature()).write(w)?;
@@ -182,7 +205,9 @@ fn alignment(kind: u8) -> usize {
     }
 }
 
-struct Writer(Vec<u8>);
+/// The bytes, and the files that go with them.
+#[derive(Default)]
+struct Writer(Vec<u8>, Vec<Handle>);
 
 impl Writer {
     fn align(&mut self, to: usize) {
@@ -461,9 +486,10 @@ impl Message {
         self.body.get(i).and_then(Value::int).unwrap_or(0)
     }
 
-    /// None when something of it cannot be written.
-    pub(super) fn write(&self, serial: u32) -> Option<Vec<u8>> {
-        let mut body = Writer(Vec::new());
+    /// Its bytes and the files that go with them. None when something of it
+    /// cannot be written.
+    pub(super) fn write(&self, serial: u32) -> Option<(Vec<u8>, Vec<Handle>)> {
+        let mut body = Writer::default();
         self.body.iter().try_for_each(|v| v.write(&mut body))?;
         let signature: String = self.body.iter().map(Value::signature).collect();
         let fields = [
@@ -474,17 +500,18 @@ impl Message {
             (5, self.answers.into()),
             (6, self.to.as_str().into()),
             (8, Value::Signature(signature)),
+            (9, (body.1.len() as u32).into()),
         ];
         let said = fields.into_iter().filter(|(_, v)| v.text() != Some("") && *v != Value::U32(0));
         let fields =
             said.map(|(code, v)| Value::Struct(vec![Value::Byte(code), Value::Variant(Box::new(v))])).collect();
-        let mut w = Writer(vec![b'l', self.kind as u8, self.no_answer as u8, 1]);
+        let mut w = Writer(vec![b'l', self.kind as u8, self.no_answer as u8, 1], Vec::new());
         w.number(u32::try_from(body.0.len()).ok()?.to_le_bytes());
         w.number(serial.to_le_bytes());
         Value::List("(yv)".into(), fields).write(&mut w)?;
         w.align(8);
         w.0.extend(body.0);
-        (w.0.len() < MOST).then_some(w.0)
+        (w.0.len() < MOST).then_some((w.0, body.1))
     }
 
     /// None if it is wrong, or if it would take more than any should.
@@ -552,14 +579,14 @@ mod tests {
     #[test]
     fn there_and_back() {
         let m = Message { no_answer: true, ..Message::call(":1.2", "/a", "x.Y", "Do", all_kinds()) };
-        let bytes = m.write(77).unwrap();
+        let bytes = m.write(77).unwrap().0;
         assert_eq!(length(&bytes[..16]), Some(bytes.len()));
         let got = Message::read(&bytes).unwrap();
         assert_eq!(got.signature, "ya{sv}a(iay)a(iay)vogdxq");
         assert_eq!(got, Message { serial: 77, signature: got.signature.clone(), ..m });
         assert_eq!(got.body[1].get("b").map(|b| b.all().len()), Some(2));
         // As the bus writes it: little numbers first, its fields to eight.
-        let hello = Message::call("a.b", "/", "", "Hi", vec![]).write(1).unwrap();
+        let hello = Message::call("a.b", "/", "", "Hi", vec![]).write(1).unwrap().0;
         assert_eq!(hello[..24], *b"l\x01\x00\x01\0\0\0\0\x01\0\0\0\x2c\0\0\0\x01\x01o\0\x01\0\0\0");
     }
 
@@ -573,7 +600,7 @@ mod tests {
         let wrong = [Value::List("i".into(), vec!["a".into()]), "a\0b".into()];
         assert!(wrong.into_iter().all(|v| Message::signal("/", "a.b", "C", vec![v]).write(1).is_none()));
         // Anything at all, and no panic.
-        let whole = Message::call(":1.2", "/a", "x.Y", "Do", all_kinds()).write(1).unwrap();
+        let whole = Message::call(":1.2", "/a", "x.Y", "Do", all_kinds()).write(1).unwrap().0;
         for at in 0..whole.len() {
             assert!(Message::read(&whole[..at]).is_none());
             for v in [0, 1, 7, 40, 97, 118, 127, 128, 255] {
@@ -590,7 +617,7 @@ mod tests {
     fn what_would_take_too_much_is_refused() {
         let nested = |n: usize| {
             let row = (0..60).fold(Value::Byte(0), |v, _| Value::Struct(vec![v]));
-            Message::signal("/", "a.b", "C", vec![Value::List(row.signature(), vec![row; n])]).write(1).unwrap()
+            Message::signal("/", "a.b", "C", vec![Value::List(row.signature(), vec![row; n])]).write(1).unwrap().0
         };
         let some = Message::read(&nested(1000)).unwrap();
         assert_eq!(some.body[0].all().len(), 1000);
@@ -598,9 +625,9 @@ mod tests {
         assert!(large.len() < 200 << 10);
         assert!(Message::read(&large).is_none());
         // What is only long goes through, up to what a message can be.
-        let long = Message::signal("/", "a.b", "C", vec![Value::Bytes(vec![7; 30 << 20])]).write(1).unwrap();
+        let long = Message::signal("/", "a.b", "C", vec![Value::Bytes(vec![7; 30 << 20])]).write(1).unwrap().0;
         assert!(Message::read(&long).is_some());
         let names = Value::texts((0..100_000).map(|i| format!("file:///home/one/Music/{i}.flac")));
-        assert!(Message::read(&Message::signal("/", "a.b", "C", vec![names]).write(1).unwrap()).is_some());
+        assert!(Message::read(&Message::signal("/", "a.b", "C", vec![names]).write(1).unwrap().0).is_some());
     }
 }

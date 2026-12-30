@@ -79,7 +79,13 @@ windows and on every desktop. It says how large it is with `wanted-width` and
 For a window of another shape: `FramedWindow` (the frame alone: corners,
 outline, edges, menus, tooltips; `corner` is how round it is, and `resizes:
 false` leaves it as large as it is) with `TopBar`, `TitleBar`, `StatusBar`,
-`Sidebar`, `Brand`, `DragArea`, `WindowButtons`.
+`Sidebar`, `Brand`, `DragArea`, `WindowButtons`. The icon of a `TitleBar` takes
+the colour of its title, or its `tint` (`transparent`: the picture's own
+colours); with `settings: true` it has the gear of the settings.
+
+A window may end where what is in it does: its `min-height` and `max-height`
+are then the bar and the `content-height` of a `ScrollArea`, and it grows and
+shrinks with them.
 
 ## Pages
 
@@ -97,7 +103,7 @@ false` leaves it as large as it is) with `TopBar`, `TitleBar`, `StatusBar`,
 | `Facts` | Names and what each one is | `facts` `[{ name, value }]`, `names` (how wide they are) |
 | `SidePanel` | A panel at a side of the page: what is known of the thing picked | `title`, `closes`, `closed()` |
 | `EmptyState` | Nothing here yet: what to do, and its buttons | `icon`, `title`, `text` |
-| `ScrollArea` | Anything that scrolls, with its bar | `margin`, `spacing`, `most` (its widest), `offset <->` |
+| `ScrollArea` | Anything that scrolls, with its bar | `margin`, `spacing`, `most` (its widest), `offset <->`, `content-height` (of all that is in it) |
 | `TabStrip` | Tabs | `tabs` `[{ id, text, icon }]`, `current`, `picked(id)` |
 | `SectionBand` | A title in a side panel, with small buttons at its right | `title` |
 | `NavButton` | An entry like those of the side panel | `text`, `icon`, `badge`, `current`, `clicked()`, `right-clicked(x, y)` |
@@ -250,7 +256,7 @@ a screen reader what they are and how they are.
 | `NumberField` | A number | `value`, `from`, `to`, `decimals`, `suffix`, `edited(v)` |
 | `TextField` | A line of text | `text <->`, `placeholder`, `name` (for a screen reader: the placeholder until it is said), `valid`, `focus-on-create`, `edited(text)`, `accepted(text)`, `cancelled()`, `take-keys()` |
 | `TextArea` | A text of many lines: it wraps, and scrolls when it does not fit | `text <->`, `placeholder`, `name`, `lines` (how many it shows, 4), `read-only`, `valid`, `font`, `focus-on-create`, `edited(text)`, `accepted(text)` (Ctrl+Enter), `cancelled()`, `take-keys()` |
-| `KeysField` | A shortcut: it is clicked and the keys are pressed. Backspace leaves it without any | `keys`, `name`, `outside` (the desktop asks for them), `picked(keys)`, `choose-outside()` |
+| `KeysField` | A shortcut: it is clicked and the keys are pressed. Backspace leaves it without any | `keys`, `name`, `outside` (the desktop asks for them), `choosing` (the next keys are for it), `picked(keys)`, `choose-outside()`, `take-keys()` (as if it was clicked) |
 | `SearchField` | A search | `text <->`, `placeholder`, `edited(text)`, `escaped()` |
 | `ProgressBar` | How much is done | `value`, 0 to 1; below 0, nobody knows |
 | `Spinner` | Something is being done | `size`, `tint`, `running` |

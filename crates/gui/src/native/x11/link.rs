@@ -76,6 +76,7 @@ names! {
     room c"_NET_WORKAREA"
     front c"_NET_ACTIVE_WINDOW"
     drag c"_NET_WM_MOVERESIZE"
+    menu c"_GTK_SHOW_WINDOW_MENU"
     resources c"RESOURCE_MANAGER"
 
     // From one program to another.

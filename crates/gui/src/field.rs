@@ -278,7 +278,10 @@ impl Here<'_> {
         self.i.tree.call(self.i.node, k, args)
     }
     fn repaint(&self) {
-        graph::wake(self.i.tree.paint_node(self.i.node));
+        let paint = self.i.tree.paint_node(self.i.node);
+        // Those that show what is selected depend on how it is painted.
+        graph::mark(paint);
+        graph::wake(paint);
     }
 
     fn put(&self, text: String) {
@@ -661,6 +664,11 @@ pub fn select(w: &Rc<Window>, i: &Item, from: i32, to: i32) {
 }
 pub fn select_all(w: &Rc<Window>, i: &Item) {
     Here { w, i }.select_all();
+}
+/// What is selected of it now.
+pub fn chosen(t: &Tree, node: u32) -> SharedText {
+    graph::depend(t.paint_node(node));
+    with(t, node, |f| f.text[f.selected()].into())
 }
 
 #[cfg(test)]

@@ -2,11 +2,9 @@
 //! of one window is in `window`, the mouse, the keyboard and the fingers in
 //! `seat`, and what goes from one program to another in `data`.
 
-mod client;
 mod data;
 mod edges;
 mod memory;
-mod protocol;
 mod seat;
 mod window;
 
@@ -16,8 +14,8 @@ pub use window::Window;
 use super::Events;
 use super::{Attributes, Id, sys};
 use crate::field::Clipboard;
-use client::{Display, Said, no};
-use protocol::*;
+use axiokyn_base::wayland::client::{Display, Said, no};
+use axiokyn_base::wayland::protocol::*;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::Duration;

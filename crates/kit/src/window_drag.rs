@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use crate::dropped::DropEvent;
+use axiokyn_base::maths::hypot;
 use gui::Handle;
 use gui::native::{DesktopWindow, Edge, Event, Finger};
 use gui::platform::{MouseButton, WindowEvent};
@@ -41,7 +42,7 @@ impl Press {
 
     /// Whether it goes far enough to take the window along (once).
     fn moved(&mut self, to: (f32, f32)) -> bool {
-        let drags = self.held && (to.0 - self.at.0).hypot(to.1 - self.at.1) >= DRAG;
+        let drags = self.held && hypot(to.0 - self.at.0, to.1 - self.at.1) >= DRAG;
         if drags {
             (self.held, self.last) = (false, None);
         }
@@ -95,6 +96,13 @@ fn release_later<C: Handle + 'static>(component: &C) {
 /// the button stopped working.
 pub fn minimize<C: Handle + 'static>(component: &C) {
     component.window().with_desktop_window(|w| w.set_minimized(true));
+}
+
+/// The desktop's own menu for the window (above the others, to another
+/// desktop…), at a place of it: for a right press on its title bar.
+pub fn show_menu<C: Handle + 'static>(component: &C, x: f32, y: f32) {
+    let scale = component.window().scale_factor();
+    component.window().with_desktop_window(|w| w.show_menu([x, y].map(|v| f64::from(v * scale))));
 }
 
 /// A press on an edge or a corner ("n", "se"…): the window resizes.

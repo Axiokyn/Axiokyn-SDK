@@ -245,6 +245,11 @@ impl Window {
     pub fn drag(&self) {
         either!(self, Self, w => w.drag());
     }
+    /// The desktop's own menu for it, at a place of the window in pixels: to
+    /// keep it above the others, to take it to another desktop.
+    pub fn show_menu(&self, at: [f64; 2]) {
+        either!(self, Self, w => w.show_menu(at));
+    }
     /// Files go with it, to other programs too: [`Event::FilesTaken`] says
     /// how it ended.
     pub fn drag_files(&self, all: &[PathBuf]) {

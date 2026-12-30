@@ -1,7 +1,7 @@
 //! Shapes made of lines and curves, in the place of their element.
 
-pub use axiokyn_base::path::Step;
 use axiokyn_base::path::{self, Transform};
+pub use axiokyn_base::path::{Step, dashed};
 pub use axiokyn_base::raster::{Cap, Join, Rule, Stroke, Style};
 use std::rc::Rc;
 

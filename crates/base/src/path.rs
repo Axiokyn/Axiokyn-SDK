@@ -1,5 +1,7 @@
 //! Shapes made of lines and curves, and the way they are written in an SVG.
 
+use crate::maths::hypot;
+
 pub type Point = [f32; 2];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -349,6 +351,72 @@ pub fn bounds(steps: &[Step]) -> Option<[f32; 4]> {
     all
 }
 
+/// Around some points.
+pub fn around(points: [Point; 4]) -> [f32; 4] {
+    let of = |i: usize, f: fn(f32, f32) -> f32| points[1..].iter().fold(points[0][i], |v, p| f(v, p[i]));
+    [of(0, f32::min), of(1, f32::min), of(0, f32::max), of(1, f32::max)]
+}
+
+/// The same line in pieces: as long as the first of `pattern`, with a gap like
+/// the second, and so on, around and around, beginning at `from` in it. A
+/// pattern that says nothing (or that would make more pieces than can be seen)
+/// leaves the line as it is.
+pub fn dashed(steps: &[Step], pattern: &[f32], from: f32) -> Vec<Step> {
+    // A curve is gone through in short straight parts.
+    const PARTS: u16 = 16;
+    const MANY: usize = 1 << 16;
+    let whole: f32 = pattern.iter().sum();
+    if !(whole > 0.0 && whole.is_finite()) || pattern.iter().any(|p| *p < 0.0) {
+        return steps.to_vec();
+    }
+    let mut out = Vec::new();
+    let (mut start, mut last) = ([0.0; 2], [0.0; 2]);
+    // The piece it is in (the even ones are of the line) and what is left of it.
+    let mut first = (0, if from.is_finite() { from.rem_euclid(whole * 2.0) } else { 0.0 });
+    while first.1 >= pattern[first.0 % pattern.len()] && first.0 < pattern.len() * 2 {
+        first = (first.0 + 1, first.1 - pattern[first.0 % pattern.len()]);
+    }
+    first.1 = pattern[first.0 % pattern.len()] - first.1;
+    let (mut piece, mut left) = first;
+    let mut parts: Vec<Point> = Vec::new();
+    for step in steps {
+        let t = |i: u16| i as f32 / PARTS as f32;
+        match *step {
+            Step::Start(p) => {
+                (start, last, piece, left) = (p, p, first.0, first.1);
+                if piece % 2 == 0 {
+                    out.push(Step::Start(p));
+                }
+            }
+            Step::Line(p) => parts.push(p),
+            Step::Quadratic(a, p) => parts.extend((1..=PARTS).map(|i| quadratic(last, a, p, t(i)))),
+            Step::Cubic(a, b, p) => parts.extend((1..=PARTS).map(|i| cubic(last, a, b, p, t(i)))),
+            Step::Close => parts.push(start),
+        }
+        for to in parts.drain(..) {
+            let by = [to[0] - last[0], to[1] - last[1]];
+            let long = hypot(by[0], by[1]);
+            let mut done = 0.0;
+            while long - done > left {
+                done += left;
+                let at = [0, 1].map(|i| last[i] + by[i] * done / long);
+                out.push(if piece % 2 == 0 { Step::Line(at) } else { Step::Start(at) });
+                if out.len() > MANY {
+                    return steps.to_vec();
+                }
+                piece += 1;
+                left = pattern[piece % pattern.len()];
+            }
+            left -= long - done;
+            if piece % 2 == 0 {
+                out.push(Step::Line(to));
+            }
+            last = to;
+        }
+    }
+    out
+}
+
 pub fn quadratic(p0: Point, a: Point, p: Point, t: f32) -> Point {
     let u = 1.0 - t;
     [0, 1].map(|i| u * u * p0[i] + 2.0 * u * t * a[i] + t * t * p[i])
@@ -395,6 +463,37 @@ mod tests {
         let mut c = Builder::default();
         c.ellipse(1.0, 2.0, 3.0, 4.0);
         assert!(near(bounds(&c.build()).unwrap(), [-2.0, -2.0, 4.0, 6.0]));
+    }
+
+    #[test]
+    fn cut_in_dashes() {
+        let cut = |text: &str, by: [f32; 2]| dashed(&parse(text).0, &by, 0.0);
+        let line = |a, b| [Start([a, 0.0]), Line([b, 0.0])];
+        assert_eq!(cut("M0 0H10", [4.0, 3.0]), [line(0.0, 4.0), line(7.0, 10.0)].concat());
+        // It goes on where it was at a corner, and starts again with another line.
+        assert_eq!(cut("M0 0H3V9", [4.0, 9.0]), [Start([0.0, 0.0]), Line([3.0, 0.0]), Line([3.0, 1.0])]);
+        assert_eq!(cut("M0 0H5M0 0H2", [4.0, 9.0]), [line(0.0, 4.0), line(0.0, 2.0)].concat());
+        assert_eq!(cut("M0 0H1V1H0Z", [3.5, 9.0]).last(), Some(&Line([0.0, 0.5])));
+        for nothing in [[0.0, 0.0], [-1.0, 3.0], [f32::NAN, 1.0], [1e-6, 1e-6]] {
+            assert_eq!(cut("M0 0H9", nothing), parse("M0 0H9").0);
+        }
+        // Three of them: what was a gap is a piece the second time.
+        let three = dashed(&parse("M0 0H10").0, &[1.0, 2.0, 3.0], 0.0);
+        assert_eq!(three, [line(0.0, 1.0), line(3.0, 6.0), line(7.0, 9.0)].concat());
+        // From another place of the pattern, that can be before it.
+        let from = |from| dashed(&parse("M0 0H5").0, &[2.0, 1.0], from);
+        assert_eq!(from(1.0), [line(0.0, 1.0), line(2.0, 4.0)].concat());
+        assert_eq!(from(2.5), [line(0.5, 2.5), line(3.5, 5.0)].concat());
+        assert_eq!(from(-2.0), from(4.0));
+        // Along a curve it is as long as what is seen.
+        let half: f32 = cut("M0 0C0 0 10 0 10 0", [5.0, 99.0])
+            .iter()
+            .filter_map(|s| match s {
+                Line(p) => Some(p[0]),
+                _ => None,
+            })
+            .fold(0.0, f32::max);
+        assert!((half - 5.0).abs() < 1e-3, "{half}");
     }
 
     #[test]

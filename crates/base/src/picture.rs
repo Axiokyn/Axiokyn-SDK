@@ -41,6 +41,100 @@ pub fn read_within(file: &[u8], most: u64) -> Option<Picture> {
     }
 }
 
+/// The same, already made smaller to fit, as with [`Picture::fitted`], and the
+/// size that it has whole. A large photograph takes this way a small part of
+/// the memory and of the time.
+pub fn read_small(file: &[u8], fit: [u32; 2], most: u64) -> Option<(Picture, [u32; 2])> {
+    let most = most.min(MOST);
+    let small = match file {
+        [0x89, b'P', b'N', b'G', ..] => png::read_small(file, Some(fit), most)?,
+        [0xff, 0xd8, 0xff, ..] => jpeg::read_small(file, Some(fit), most)?,
+        _ => Small::whole(read_within(file, most)?),
+    };
+    let turned = |[w, h]: [u32; 2]| if small.held > 4 { [h, w] } else { [w, h] };
+    // The last ones may be only part of a square.
+    let long = small.size.map(|v| v as f64 / small.by as f64);
+    let picture = small.picture.shrunk(long, inside(small.size, turned(fit)));
+    Some((picture.upright(small.held), turned(small.size)))
+}
+
+/// A picture as it is in its file, with one pixel for each square of `by`.
+pub(crate) struct Small {
+    pub picture: Picture,
+    /// The one it has whole.
+    pub size: [u32; 2],
+    pub by: u32,
+    /// How the camera was held, from what Exif says (1 to 8).
+    pub held: u8,
+}
+
+impl Small {
+    pub fn whole(picture: Picture) -> Self {
+        let size = [picture.width, picture.height];
+        Self { picture, size, by: 1, held: 1 }
+    }
+}
+
+/// The size of a picture made smaller to fit in another, with its shape.
+fn inside([w, h]: [u32; 2], fit: [u32; 2]) -> [u32; 2] {
+    let by = (fit[0] as f64 / w as f64).min(fit[1] as f64 / h as f64).min(1.0);
+    [w, h].map(|v| ((v as f64 * by).round() as u32).max(1))
+}
+
+/// How many pixels in each way can be one while it is read, if it is going to
+/// fit in a size: with twice what is needed nothing is lost.
+pub(crate) fn spare(whole: [u32; 2], fit: [u32; 2]) -> u32 {
+    let times = |i: usize| whole[i] as u64 / (fit[i] as u64 * 2).max(1);
+    times(0).max(times(1)).clamp(1, whole[0].min(whole[1]).clamp(1, 4096) as u64) as u32
+}
+
+/// Takes a picture line by line, and keeps one pixel of each square of them.
+pub(crate) struct Squares {
+    by: usize,
+    whole: [u32; 2],
+    /// Of each square: its colours, how opaque it is and how many pixels.
+    sums: Vec<([u64; 4], u64)>,
+    lines: usize,
+    rgba: Vec<u8>,
+}
+
+impl Squares {
+    pub fn new(whole: [u32; 2], by: u32) -> Self {
+        let [w, h] = whole.map(|v| v.div_ceil(by) as usize);
+        let rgba = Vec::with_capacity(w * h * 4);
+        Self { by: by as usize, whole, sums: vec![([0; 4], 0); w], lines: 0, rgba }
+    }
+
+    pub fn line(&mut self, pixels: &[[u8; 4]]) {
+        for ((sum, many), square) in self.sums.iter_mut().zip(pixels.chunks(self.by)) {
+            // (They are no more than 4096: it fits.)
+            let mut own = [0u32; 4];
+            for &[r, g, b, a] in square {
+                let (one, a) = ([r, g, b, 1].map(u32::from), a as u32);
+                (0..4).for_each(|i| own[i] += one[i] * a);
+            }
+            (0..4).for_each(|i| sum[i] += own[i] as u64);
+            *many += square.len() as u64;
+        }
+        self.lines += 1;
+        if self.lines.is_multiple_of(self.by) || self.lines == self.whole[1] as usize {
+            for (sum, many) in &mut self.sums {
+                let ([r, g, b, a], n) = (std::mem::take(sum), std::mem::take(many));
+                // What nobody sees has no colour to give.
+                let colour = |v: u64| ((v + a / 2) / a.max(1)) as u8;
+                self.rgba.extend([colour(r), colour(g), colour(b), ((a + n / 2) / n.max(1)) as u8]);
+            }
+        }
+    }
+
+    pub fn done(self) -> Small {
+        let width = self.sums.len();
+        let height = self.rgba.len() / (width * 4);
+        let picture = Picture { width: width as u32, height: height as u32, rgba: self.rgba };
+        Small { picture, size: self.whole, by: self.by as u32, held: 1 }
+    }
+}
+
 impl Picture {
     /// One of a size that can be, with nothing in it.
     fn new(width: usize, height: usize, most: u64) -> Option<Self> {
@@ -50,14 +144,19 @@ impl Picture {
 
     /// Made smaller to fit, with its shape: each pixel is what all of those
     /// it covers share. One that fits is as it was.
-    pub fn fitted(self, [w, h]: [u32; 2]) -> Self {
-        let by = (w as f64 / self.width as f64).min(h as f64 / self.height as f64);
-        if by >= 1.0 {
+    pub fn fitted(self, fit: [u32; 2]) -> Self {
+        let own = [self.width, self.height];
+        self.shrunk(own.map(f64::from), inside(own, fit))
+    }
+
+    /// To a size that is not larger. `long`: how much of it there is, that may
+    /// end in the middle of a pixel.
+    fn shrunk(self, long: [f64; 2], [w, h]: [u32; 2]) -> Self {
+        if w >= self.width && h >= self.height {
             return self;
         }
-        let size = |v: u32| ((v as f64 * by).round() as usize).max(1);
-        let (w, h) = (size(self.width), size(self.height));
-        let (across, down) = (shares(self.width as usize, w), shares(self.height as usize, h));
+        let (w, h) = (w.min(self.width) as usize, h.min(self.height) as usize);
+        let (across, down) = (shares(long[0], w), shares(long[1], h));
         let mut out = vec![0; w * h * 4];
         let mut row = vec![[0f32; 4]; w];
         for (line, (from, by)) in out.chunks_exact_mut(w * 4).zip(&down) {
@@ -108,11 +207,11 @@ impl Picture {
 }
 
 /// For each of `to`, the first of `from` it covers and how much of each.
-fn shares(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
-    let step = from as f64 / to as f64;
+fn shares(from: f64, to: usize) -> Vec<(usize, Vec<f32>)> {
+    let step = from / to as f64;
     let one = |i: usize| {
-        let (a, b) = (i as f64 * step, ((i + 1) as f64 * step).min(from as f64));
-        let (first, last) = (a as usize, (b.ceil() as usize).min(from));
+        let (a, b) = (i as f64 * step, ((i + 1) as f64 * step).min(from));
+        let (first, last) = (a as usize, (b.ceil() as usize).min(from.ceil() as usize));
         let share = |k: usize| ((b.min(k as f64 + 1.0) - a.max(k as f64)).max(0.0) / (b - a)) as f32;
         (first, (first..last).map(share).collect())
     };
@@ -168,13 +267,16 @@ mod tests {
     /// Cut anywhere, or with any byte wrong: no panic, whatever comes out.
     #[test]
     fn damaged() {
-        for (_, file) in FILES {
-            (0..file.len()).for_each(|n| _ = read(&file[..n]));
+        let p = read(FILES[0].1).expect("a picture");
+        let png = png::write(p.width, p.height, &p.rgba);
+        for file in FILES.map(|f| f.1).into_iter().chain([&png[..]]) {
+            (0..file.len()).for_each(|n| _ = (read(&file[..n]), read_small(&file[..n], [2, 2], MOST)));
             for i in 0..file.len() {
                 for by in [1, 0x80, 0xff] {
                     let mut wrong = file.to_vec();
                     wrong[i] ^= by;
                     read(&wrong);
+                    read_small(&wrong, [2, 2], MOST);
                 }
             }
         }
@@ -194,6 +296,35 @@ mod tests {
         assert!(read(&gif).is_some());
         gif[18..22].fill(0xff);
         assert!(read(&gif).is_none());
+    }
+
+    /// Made smaller while it is read, or after: it is seen the same.
+    #[test]
+    fn read_smaller() {
+        let mut files: Vec<_> = FILES.iter().map(|f| (f.0, f.1.to_vec())).collect();
+        let p = read(FILES[0].1).expect("a picture");
+        files.push(("clear.png", png::write(p.width, p.height, &p.rgba)));
+        for (name, file) in files {
+            let whole = read(&file).expect("a picture");
+            let size = [whole.width, whole.height];
+            for fit in [[60, 60], [20, 20], [9, 9], [5, 3], [2, 2], [1, 1]] {
+                let (small, own) = read_small(&file, fit, MOST).unwrap_or_else(|| panic!("{name}"));
+                let after = whole.clone().fitted(fit);
+                assert_eq!((own, small.width, small.height), (size, after.width, after.height), "{name} {fit:?}");
+                let far = |a: &[u8; 4], b: &[u8; 4]| {
+                    let seen =
+                        |c: &[u8; 4], i: usize| if i < 3 { c[i] as i32 * c[3] as i32 / 255 } else { c[3] as i32 };
+                    (0..4).map(|i| (seen(a, i) - seen(b, i)).abs()).sum::<i32>() as f32 / 4.0
+                };
+                let pairs = small.rgba.as_chunks().0.iter().zip(after.rgba.as_chunks().0);
+                let n = after.rgba.len() as f32 / 4.0;
+                let mean = pairs.map(|(a, b)| far(a, b)).sum::<f32>() / n;
+                // (The last block of a JPEG is of whoever wrote it, past the border.)
+                assert!(mean < if fit[0] > 2 { 5.0 } else { 8.0 }, "{name} {fit:?}: {mean}");
+            }
+            let n = size[0] as u64 * size[1] as u64;
+            assert!(read_small(&file, [2, 2], n).is_some() && read_small(&file, [2, 2], n - 1).is_none(), "{name}");
+        }
     }
 
     #[test]

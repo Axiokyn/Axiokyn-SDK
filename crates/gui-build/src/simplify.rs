@@ -95,7 +95,10 @@ fn pure(e: &Expr) -> bool {
     use Expr::*;
     !e.any(&|e| match e {
         Callback(..) | Call(..) | Set(..) | Show(_) | Close(_) => true,
-        Item(f, ..) => !matches!(*f, func::OWN_ROOM_H | func::OWN_ROOM_V | func::WINDOW_POSITION | func::LETTER_SIZES),
+        Item(f, ..) => !matches!(
+            *f,
+            func::OWN_ROOM_H | func::OWN_ROOM_V | func::WINDOW_POSITION | func::LETTER_SIZES | func::CHOSEN_TEXT
+        ),
         _ => false,
     })
 }

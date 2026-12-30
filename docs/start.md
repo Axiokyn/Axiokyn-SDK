@@ -118,7 +118,8 @@ std::thread::spawn(move || {
 | `on_menu(id, f)`, `show_menu(menu, place)` | Menus |
 | `ask_name`, `confirm`, `alert` | Questions over the window |
 | `message(text)`, `notify(title, text)` | A line in the window; a notification of the desktop |
-| `choose_files(request, f)` | The desktop's dialog: open, a folder, save |
+| `choose_files(request, f)` | The desktop's dialog: open, a folder, save; `folder` is where it starts |
+| `is_picture()` | This is `tools/shot.sh`'s picture: nothing outside the app should be asked or changed |
 | `on_files(hint, f)` | The app opens files: from the command line, the desktop or dropped |
 | `drag_files(paths, f)` | [Files dragged out](#files-dragged-out) to a folder or another program |
 | `on_action(name, f)` | A quick action of the desktop entry (`--action=name`) |
@@ -322,8 +323,8 @@ draws the window to a file, always the same way, with settings of its own:
 | | |
 |---|---|
 | `PAGE`, `WINDOW=settings` | The page (or the tab of Settings) |
-| `SIZE`, `SCALE` | 1320x840 and 1 when not said |
-| `EVENTS` | One after another: `move:x,y` `click:x,y` `dclick:x,y` `rclick:x,y` `press:x,y` `release:x,y` `drag:x1,y1,x2,y2` `wheel:x,y,dy` `wait:ms` `type:text` and `key:` with `space`, `tab`, `enter`, `escape`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown` or a letter. `ctrl+` and `shift+` go before any of them: `ctrl+click:x,y`, `key:shift+down` |
+| `SIZE`, `SCALE` | 1320x840 (or as near to it as the window can be) and 1 when not said |
+| `EVENTS` | One after another: `move:x,y` `click:x,y` `dclick:x,y` `rclick:x,y` `press:x,y` `release:x,y` `drag:x1,y1,x2,y2` `wheel:x,y,dy` `wait:ms` `type:text` and `key:` with `space`, `tab`, `enter`, `escape`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown`, `menu` or a letter. `ctrl+` and `shift+` go before any of them: `ctrl+click:x,y`, `key:shift+down` |
 | `FILM=folder,step,frames` | Every frame from the events on, a step (ms) apart |
 | `PARTIAL=1` | Only what changed is painted, as in a real window: it has to come out the same |
 | `CARDS=1` | OpenGL and Vulkan paint it too, and it says if anything is not the same |
@@ -350,6 +351,13 @@ one and the last for a picture too:
     tools/sdk appimage --fast     # dist/Notekyn-x86_64.AppImage, to try it out
     tools/sdk install-user        # in the menu, with its icon
     tools/sdk appimage            # the one to publish: smaller, some minutes
+
+An app that is only for Linux, or whose window is another program than the one
+of its desktop entry, says so to the tools in its `Cargo.toml`:
+
+    [workspace.metadata.axiokyn]
+    systems = "linux"
+    window = "notekyn-window"
 
 An app that adds a crate of others to `Cargo.toml` runs `tools/sdk licenses
 --write` after it, and its packages carry what they say. The version is in

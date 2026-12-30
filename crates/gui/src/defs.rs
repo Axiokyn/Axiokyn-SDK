@@ -401,6 +401,8 @@ pub const CLASSES: &[(&str, &[&str])] = &[
             "view-width",
             "view-height",
             "soft-edges",
+            "stroke-dash",
+            "stroke-gap",
         ],
     ),
     ("Mover", &["content-x", "content-y", "content-width", "content-height"]),
@@ -551,6 +553,8 @@ pub mod item {
         pub const VW: u32 = 10;
         pub const VH: u32 = 11;
         pub const ANTI_ALIAS: u32 = 12;
+        pub const DASH: u32 = 13;
+        pub const GAP: u32 = 14;
     }
     pub mod mover {
         pub const X: u32 = 0;
@@ -784,6 +788,7 @@ pub mod func {
     pub const LETTER_SIZES: u32 = 34;
     pub const COLOR_SCHEME: u32 = 35;
     pub const REDUCED_MOTION: u32 = 36;
+    pub const CHOSEN_TEXT: u32 = 37;
 }
 
 /// Elements of op::PATH and how many numbers each has.

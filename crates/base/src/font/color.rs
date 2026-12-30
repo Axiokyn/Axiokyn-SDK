@@ -372,7 +372,7 @@ impl Gradient {
                 None => return [0.0; 4],
             },
             Form::Turn { at, from, by } => {
-                let angle = (y - at[1]).atan2(x - at[0]).to_degrees().rem_euclid(360.0);
+                let angle = crate::maths::angle(x - at[0], y - at[1]).to_degrees().rem_euclid(360.0);
                 if by == 0.0 { if angle < from { 0.0 } else { 1.0 } } else { (angle - from) / by }
             }
         };

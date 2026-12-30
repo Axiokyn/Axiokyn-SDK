@@ -1,7 +1,7 @@
 //! Pictures in PNG files.
 
 use crate::deflate;
-use crate::picture::{MOST, Picture};
+use crate::picture::{MOST, Picture, Small, Squares, spare};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -13,12 +13,39 @@ pub fn read(file: &[u8]) -> Option<Picture> {
 
 /// The same, if it has at most so many pixels.
 pub(crate) fn read_within(file: &[u8], most: u64) -> Option<Picture> {
+    Some(read_small(file, None, most)?.picture)
+}
+
+/// The texts a file has with its picture: what each one is, and what it says.
+pub fn texts(file: &[u8]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = file.strip_prefix(SIGNATURE).unwrap_or_default();
+    let text = |own: &[u8]| own.iter().map(|b| *b as char).collect();
+    while let Some((kind, data, after)) = chunk(rest) {
+        if let Some(i) = data.iter().position(|b| *b == 0).filter(|_| kind == b"tEXt") {
+            out.push((text(&data[..i]), text(&data[i + 1..])));
+        }
+        rest = after;
+    }
+    out
+}
+
+/// The next part of a file: which one it is, what it has and what is after it.
+/// (What it adds up to is not looked at.)
+fn chunk(rest: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
+    let (n, after) = rest.split_first_chunk()?;
+    let (kind, after) = after.split_first_chunk::<4>()?;
+    let (data, after) = after.split_at_checked(u32::from_be_bytes(*n) as usize)?;
+    Some((kind, data, after.get(4..).unwrap_or_default()))
+}
+
+/// Its pixels, or fewer of them if it is going to fit in a size that is much
+/// smaller.
+pub(crate) fn read_small(file: &[u8], fit: Option<[u32; 2]>, most: u64) -> Option<Small> {
     let mut rest = file.strip_prefix(SIGNATURE)?;
     let (mut head, mut palette, mut clear, mut packed) = (None, &[][..], &[][..], Vec::new());
     loop {
-        let (n, after) = rest.split_first_chunk()?;
-        let (kind, after) = after.split_first_chunk::<4>()?;
-        let (data, after) = after.split_at_checked(u32::from_be_bytes(*n) as usize)?;
+        let (kind, data, after) = chunk(rest)?;
         match kind {
             b"IHDR" => head = Some(<&[u8; 13]>::try_from(data).ok()?),
             b"PLTE" => palette = data,
@@ -29,8 +56,7 @@ pub(crate) fn read_within(file: &[u8], most: u64) -> Option<Picture> {
             [first, ..] if first.is_ascii_uppercase() => return None,
             _ => {}
         }
-        // (What it adds up to is not looked at.)
-        rest = after.get(4..)?;
+        rest = after;
     }
     let &[w0, w1, w2, w3, h0, h1, h2, h3, depth, colour, 0, 0, interlaced @ 0..=1] = head? else { return None };
     let (width, height) = (u32::from_be_bytes([w0, w1, w2, w3]), u32::from_be_bytes([h0, h1, h2, h3]));
@@ -61,6 +87,17 @@ pub(crate) fn read_within(file: &[u8], most: u64) -> Option<Picture> {
         return None;
     }
 
+    let by = fit.filter(|_| interlaced == 0).map_or(1, |fit| spare([width, height], fit));
+    if by > 1 {
+        unfilter(&mut data, line(width as usize), bits.div_ceil(8))?;
+        let mut out = Squares::new([width, height], by);
+        let mut pixels = vec![[0; 4]; width as usize];
+        for row in data.chunks_exact(line(width as usize) + 1) {
+            read_line(&row[1..], depth, colour, palette, clear, &mut pixels)?;
+            out.line(&pixels);
+        }
+        return Some(out.done());
+    }
     let mut rgba = vec![0; width as usize * height as usize * 4];
     let mut data = &mut data[..];
     for pass in passes {
@@ -69,6 +106,11 @@ pub(crate) fn read_within(file: &[u8], most: u64) -> Option<Picture> {
         data = rest;
         unfilter(own, line(w), bits.div_ceil(8))?;
         for (y, row) in own.chunks_exact(line(w) + 1).enumerate() {
+            if interlaced == 0 {
+                let to = &mut rgba[y * w * 4..][..w * 4];
+                read_line(&row[1..], depth, colour, palette, clear, to.as_chunks_mut().0)?;
+                continue;
+            }
             let at = |x: usize| {
                 let [x0, y0, by_x, by_y] = *pass;
                 ((y0 as usize + y * by_y as usize) * width as usize + x0 as usize + x * by_x as usize) * 4
@@ -78,7 +120,24 @@ pub(crate) fn read_within(file: &[u8], most: u64) -> Option<Picture> {
             }
         }
     }
-    Some(Picture { width, height, rgba })
+    Some(Small::whole(Picture { width, height, rgba }))
+}
+
+/// The pixels of a line that is no longer packed.
+fn read_line(row: &[u8], depth: u8, colour: u8, palette: &[u8], clear: &[u8], to: &mut [[u8; 4]]) -> Option<()> {
+    match (colour, depth) {
+        // Nearly all of them.
+        (6, 8) => to.copy_from_slice(row.as_chunks().0),
+        (2, 8) if clear.is_empty() => {
+            to.iter_mut().zip(row.as_chunks().0).for_each(|(to, &[r, g, b])| *to = [r, g, b, 255]);
+        }
+        _ => {
+            for (x, to) in to.iter_mut().enumerate() {
+                *to = pixel(row, x, depth, colour, palette, clear)?;
+            }
+        }
+    }
+    Some(())
 }
 
 fn pixel(row: &[u8], x: usize, depth: u8, colour: u8, palette: &[u8], clear: &[u8]) -> Option<[u8; 4]> {
@@ -123,62 +182,115 @@ fn pixel(row: &[u8], x: usize, depth: u8, colour: u8, palette: &[u8], clear: &[u
 /// Each line says how it was written: what it differs from the pixel at its
 /// left, over it, or both.
 fn unfilter(data: &mut [u8], line: usize, step: usize) -> Option<()> {
-    let mut above = vec![0; line];
+    let first = vec![0; line];
+    let mut above = &first[..];
     for row in data.chunks_exact_mut(line + 1) {
         let (kind, row) = row.split_first_mut()?;
-        match kind {
-            0 => {}
-            1 => (step..line).for_each(|i| row[i] = row[i].wrapping_add(row[i - step])),
-            2 => row.iter_mut().zip(&above).for_each(|(v, up)| *v = v.wrapping_add(*up)),
-            3 => {
-                for i in 0..line {
-                    let left = if i >= step { row[i - step] } else { 0 };
-                    row[i] = row[i].wrapping_add(((left as u16 + above[i] as u16) / 2) as u8);
-                }
-            }
-            4 => {
-                for i in 0..line {
-                    let (left, corner) = if i >= step { (row[i - step], above[i - step]) } else { (0, 0) };
-                    row[i] = row[i].wrapping_add(nearest(left, above[i], corner));
-                }
-            }
-            _ => return None,
+        match step {
+            3 => unfilter_line::<3, 4>(*kind, row, above)?,
+            4 => unfilter_line::<4, 4>(*kind, row, above)?,
+            6 => unfilter_line::<6, 8>(*kind, row, above)?,
+            8 => unfilter_line::<8, 8>(*kind, row, above)?,
+            2 => unfilter_line::<2, 4>(*kind, row, above)?,
+            _ => unfilter_line::<1, 4>(*kind, row, above)?,
         }
-        above.copy_from_slice(row);
+        above = row;
     }
     Some(())
 }
 
-/// Paeth's: of the three, the nearest to left + up - corner.
-fn nearest(left: u8, up: u8, corner: u8) -> u8 {
-    let (a, b, c) = (left as i16, up as i16, corner as i16);
-    let (from_a, from_b, from_c) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs());
-    match () {
-        _ if from_a <= from_b && from_a <= from_c => left,
-        _ if from_b <= from_c => up,
-        _ => corner,
+/// `N`: the bytes of a pixel; `W`: how many numbers are worked out at once.
+fn unfilter_line<const N: usize, const W: usize>(kind: u8, row: &mut [u8], above: &[u8]) -> Option<()> {
+    let mut left = [0u8; N];
+    let pixels = row.as_chunks_mut::<N>().0;
+    let above = above.as_chunks::<N>().0;
+    match kind {
+        0 => {}
+        1 => {
+            for own in pixels {
+                (0..N).for_each(|i| own[i] = own[i].wrapping_add(left[i]));
+                left = *own;
+            }
+        }
+        2 => {
+            let all = pixels.as_flattened_mut().iter_mut().zip(above.as_flattened());
+            all.for_each(|(v, up)| *v = v.wrapping_add(*up));
+        }
+        3 => {
+            for (own, up) in pixels.iter_mut().zip(above) {
+                (0..N).for_each(|i| own[i] = own[i].wrapping_add(((left[i] as u16 + up[i] as u16) / 2) as u8));
+                left = *own;
+            }
+        }
+        4 => {
+            let (mut left, mut corner) = ([0i16; W], [0i16; W]);
+            for (own, up) in pixels.iter_mut().zip(above) {
+                let up = wide::<N, W>(up);
+                let (guess, new) = (nearest(&left, &up, &corner), wide::<N, W>(own));
+                left = std::array::from_fn(|i| (guess[i] + new[i]) & 0xff);
+                (0..N).for_each(|i| own[i] = left[i] as u8);
+                corner = up;
+            }
+        }
+        _ => return None,
     }
+    Some(())
+}
+
+#[inline(always)]
+fn wide<const N: usize, const W: usize>(pixel: &[u8; N]) -> [i16; W] {
+    let mut out = [0; W];
+    out.iter_mut().zip(pixel).for_each(|(to, v)| *to = *v as i16);
+    out
+}
+
+/// Paeth's: of the three, the nearest to left + up - corner. (Step by step for
+/// all of them: this way the processor does them at once.)
+#[inline(always)]
+fn nearest<const W: usize>(a: &[i16; W], b: &[i16; W], c: &[i16; W]) -> [i16; W] {
+    let far_a: [i16; W] = std::array::from_fn(|i| b[i] - c[i]);
+    let far_b: [i16; W] = std::array::from_fn(|i| a[i] - c[i]);
+    let far_c: [i16; W] = std::array::from_fn(|i| (far_a[i] + far_b[i]).abs());
+    let (far_a, far_b) = (far_a.map(i16::abs), far_b.map(i16::abs));
+    let two: [i16; W] = std::array::from_fn(|i| if far_b[i] <= far_c[i] { b[i] } else { c[i] });
+    let least: [i16; W] = std::array::from_fn(|i| far_b[i].min(far_c[i]));
+    std::array::from_fn(|i| if far_a[i] <= least[i] { a[i] } else { two[i] })
 }
 
 /// The file of a picture, from its pixels of four bytes.
 pub fn write(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
-    let line = width as usize * 4;
-    assert_eq!(rgba.len(), line * height as usize);
-    let mut data = Vec::with_capacity(rgba.len() + height as usize);
-    let mut tries = [vec![0; line], vec![0; line], vec![0; line]];
-    for y in 0..height as usize {
-        let row = &rgba[y * line..][..line];
-        let up = |i: usize| if y > 0 { rgba[(y - 1) * line + i] } else { 0 };
-        for i in 0..line {
-            tries[0][i] = row[i];
-            tries[1][i] = row[i].wrapping_sub(if i >= 4 { row[i - 4] } else { 0 });
-            tries[2][i] = row[i].wrapping_sub(up(i));
-        }
+    write_of(width, height, 4, rgba, &[])
+}
+/// The same, with some texts: what each one is, and what it says.
+pub fn write_with(width: u32, height: u32, rgba: &[u8], texts: &[(&str, &str)]) -> Vec<u8> {
+    write_of(width, height, 4, rgba, texts)
+}
+/// The one of a picture that is all opaque, from its pixels of three.
+pub fn write_rgb(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
+    write_of(width, height, 3, rgb, &[])
+}
+
+fn write_of(width: u32, height: u32, bytes: usize, pixels: &[u8], texts: &[(&str, &str)]) -> Vec<u8> {
+    let line = width as usize * bytes;
+    assert_eq!(pixels.len(), line * height as usize);
+    let mut data = Vec::with_capacity(pixels.len() + height as usize);
+    let less = |to: &mut [u8], row: &[u8], other: &[u8]| {
+        to.iter_mut().zip(row).zip(other).for_each(|((to, v), o)| *to = v.wrapping_sub(*o));
+    };
+    let weight = |row: &[u8]| row.iter().map(|v| (*v as i8).unsigned_abs() as u32).sum::<u32>();
+    let (none, mut left, mut up) = (vec![0; line], vec![0; line], vec![0; line]);
+    let mut before = &none[..];
+    for row in pixels.chunks_exact(line.max(1)) {
+        less(&mut up, row, before);
+        less(&mut left, row, &none);
+        less(&mut left[bytes..], &row[bytes..], row);
         // The one with the smallest numbers is the one that packs best.
-        let weight = |t: &[u8]| t.iter().map(|v| (*v as i8).unsigned_abs() as u32).sum::<u32>();
-        let best = (0..3).min_by_key(|i| weight(&tries[*i])).unwrap_or(0);
-        data.push(best as u8);
-        data.extend_from_slice(&tries[best]);
+        let tries = [(2, &up[..]), (1, &left), (0, row)];
+        if let Some((kind, best)) = tries.into_iter().min_by_key(|t| weight(t.1)) {
+            data.push(kind);
+            data.extend_from_slice(best);
+        }
+        before = row;
     }
     let mut out = SIGNATURE.to_vec();
     let mut chunk = |kind: &[u8; 4], data: &[u8]| {
@@ -190,7 +302,12 @@ pub fn write(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
         out.extend(sum.to_be_bytes());
     };
     let [w, h] = [width, height].map(u32::to_be_bytes);
-    chunk(b"IHDR", &[w[0], w[1], w[2], w[3], h[0], h[1], h[2], h[3], 8, 6, 0, 0, 0]);
+    chunk(b"IHDR", &[w[0], w[1], w[2], w[3], h[0], h[1], h[2], h[3], 8, if bytes == 4 { 6 } else { 2 }, 0, 0, 0]);
+    // Of these only the letters of the first languages computers knew are good.
+    let text = |own: &str| own.chars().map(|c| u8::try_from(c).ok().filter(|b| *b > 0).unwrap_or(b'?')).collect();
+    for (what, says) in texts {
+        chunk(b"tEXt", &[text(what), vec![0], text(says)].concat());
+    }
     chunk(b"IDAT", &deflate::pack(&data));
     chunk(b"IEND", &[]);
     out
@@ -225,5 +342,20 @@ mod tests {
         assert_eq!(crc(b"IEND"), 0xae42_6082);
         assert_eq!(read(&file), Some(Picture { width: 37, height: 23, rgba }));
         (0..file.len() - 12).for_each(|n| assert!(read(&file[..n]).is_none()));
+        let rgb: Vec<u8> = (0..37 * 23 * 3).map(|i| (i / 40 * 9) as u8).collect();
+        let back = read(&write_rgb(37, 23, &rgb)).unwrap().rgba;
+        assert!(back.chunks(4).eq(rgb.chunks(3).map(|c| [c[0], c[1], c[2], 255])));
+    }
+
+    #[test]
+    fn with_texts() {
+        let own = [("Software", "x"), ("Comment", "Añ 漢"), ("Empty", "")];
+        let file = write_with(1, 1, &[1, 2, 3, 255], &own);
+        assert_eq!(read(&file).unwrap().rgba, [1, 2, 3, 255]);
+        let back = texts(&file);
+        let back: Vec<_> = back.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        assert_eq!(back, [("Software", "x"), ("Comment", "Añ ?"), ("Empty", "")]);
+        (0..file.len()).for_each(|n| _ = texts(&file[..n]));
+        assert!(texts(b"nothing").is_empty());
     }
 }

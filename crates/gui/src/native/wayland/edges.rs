@@ -10,8 +10,8 @@
 //! strips do the same.
 
 use super::Wayland;
-use super::protocol::*;
 use crate::native::sys::Shared;
+use axiokyn_base::wayland::protocol::*;
 use std::os::fd::AsFd;
 
 /// In units: more than what is missed.

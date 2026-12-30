@@ -1,7 +1,7 @@
 //! Photographs in JPEG (ITU T.81): in one pass or progressive, gray, coloured
 //! or for printing. Of one that is cut or damaged, what can be read.
 
-use super::{Picture, between, doubled};
+use super::{Picture, Small, between, doubled, spare};
 use std::num::Wrapping;
 
 /// Where each number of a block goes.
@@ -139,13 +139,19 @@ struct Part {
     v: usize,
     quant: usize,
     steps: Option<[u16; 64]>,
-    /// Its own size in pixels.
+    /// Its own size in pixels, and the one it is painted in.
     size: [usize; 2],
+    small: [usize; 2],
     /// Blocks in a line, with those that only fill the last group.
     stride: usize,
-    /// All its numbers, when they come in several passes.
-    numbers: Vec<[i16; 64]>,
+    /// All its numbers, when they come in several passes: of each block the 64
+    /// of them, or only the first one if the others are not going to be seen.
+    numbers: Vec<i16>,
+    each: usize,
     pixels: Vec<u8>,
+    /// The pixels of a block across and down: eight, or fewer if it is read
+    /// smaller than it is.
+    side: usize,
     codes: [usize; 2],
     last: i32,
 }
@@ -164,6 +170,9 @@ struct Pass {
 #[derive(Default)]
 struct File {
     most_pixels: u64,
+    fit: Option<[u32; 2]>,
+    /// How many pixels across and down are one: 1, 2, 4 or 8.
+    by: usize,
     size: [usize; 2],
     progressive: bool,
     parts: Vec<Part>,
@@ -176,14 +185,23 @@ struct File {
 }
 
 pub fn read(file: &[u8], most: u64) -> Option<Picture> {
-    let mut f = File { most_pixels: most, ..File::default() };
+    let p = read_small(file, None, most)?;
+    Some(p.picture.upright(p.held))
+}
+
+/// Its pixels, or fewer of them if it is going to fit in a size that is much
+/// smaller.
+pub fn read_small(file: &[u8], fit: Option<[u32; 2]>, most: u64) -> Option<Small> {
+    let mut f = File { most_pixels: most, fit, by: 1, ..File::default() };
     let mut at = 2;
     // Until its end or, if it is cut, where it can.
     while f.segment(file, &mut at)? {}
     if f.passes == 0 {
         return None;
     }
-    f.paint()
+    let (size, by) = (f.size.map(|v| v as u32), f.by as u32);
+    let held = if (1..=8).contains(&f.held) { f.held } else { 1 };
+    Some(Small { picture: f.paint()?, size, by, held })
 }
 
 impl File {
@@ -239,6 +257,11 @@ impl File {
             return None;
         }
         (self.size, self.progressive) = ([w, h], progressive);
+        if let Some(fit) = self.fit {
+            // Nobody may have said yet how it was held.
+            let [w, h] = [w as u32, h as u32];
+            self.by = 1 << spare([w, h], fit).min(spare([h, w], fit)).min(8).ilog2();
+        }
         for p in parts.as_chunks::<3>().0.get(..n as usize)? {
             let (h, v) = ((p[1] >> 4) as usize, (p[1] & 15) as usize);
             if !(1..=4).contains(&h) || !(1..=4).contains(&v) || p[2] > 3 {
@@ -251,9 +274,12 @@ impl File {
                 quant: p[2] as usize,
                 steps: None,
                 size: [0; 2],
+                small: [0; 2],
                 stride: 0,
                 numbers: Vec::new(),
+                each: if self.by == 8 { 1 } else { 64 },
                 pixels: Vec::new(),
+                side: 8 / self.by,
                 codes: [0; 2],
                 last: 0,
             });
@@ -262,11 +288,12 @@ impl File {
         let groups = self.groups();
         for p in &mut self.parts {
             p.size = [(w * p.h).div_ceil(most[0]), (h * p.v).div_ceil(most[1])];
+            p.small = p.size.map(|v| v.div_ceil(self.by));
             p.stride = groups[0] * p.h;
             let blocks = p.stride * groups[1] * p.v;
-            p.numbers = vec![[0; 64]; if progressive { blocks } else { 0 }];
+            p.numbers = vec![0; if progressive { blocks * p.each } else { 0 }];
             // What does not come is gray.
-            p.pixels = vec![128; blocks * 64];
+            p.pixels = vec![128; blocks * p.side * p.side];
         }
         Some(())
     }
@@ -322,7 +349,9 @@ impl File {
             false => Pass { from: 0, to: 63, had: 0, left: 0, empty: 0 },
         };
         let one = all.len() == 1;
-        if pass.to > 63 || pass.from > pass.to || pass.left > 13 || all.is_empty() || (pass.from > 0 && !one) {
+        // In several passes, how light each block is comes apart from the rest.
+        let mixed = self.progressive && pass.from == 0 && pass.to > 0;
+        if pass.to > 63 || pass.from > pass.to || pass.left > 13 || all.is_empty() || (pass.from > 0 && !one) || mixed {
             return None;
         }
         // Alone it comes block by block, and only the ones that are seen.
@@ -330,6 +359,10 @@ impl File {
             true => self.parts[all[0]].size.map(|v| v.div_ceil(8)),
             false => self.groups(),
         };
+        // Of each block only how light it is: the rest is not even looked at.
+        if self.progressive && self.by == 8 && pass.from > 0 {
+            return Some(());
+        }
         let mut skip = false;
         for i in 0..groups[0] * groups[1] {
             if self.restart > 0 && i > 0 && i.is_multiple_of(self.restart) {
@@ -370,7 +403,7 @@ impl Part {
         later: bool,
     ) -> Option<()> {
         let mut own = [0; 64];
-        let to = if later { self.numbers.get_mut(i)? } else { &mut own };
+        let to = if later { self.numbers.get_mut(i * self.each..(i + 1) * self.each)? } else { &mut own[..] };
         let [first, others] = [0, 1].map(|k| codes[k][self.codes[k]].as_ref());
         let one = 1i16 << pass.left;
         if pass.from == 0 {
@@ -459,18 +492,32 @@ impl Part {
     /// A block of pixels from its numbers.
     fn put(&mut self, i: usize, numbers: &[i16; 64]) {
         let Some(steps) = &self.steps else { return };
-        let line = self.stride * 8;
-        let at = i / self.stride * line * 8 + i % self.stride * 8;
+        let (side, line) = (self.side, self.stride * self.side);
+        let at = i / self.stride * line * side + i % self.stride * side;
+        if side == 1 {
+            self.pixels[at] = middle(numbers[0], steps);
+            return;
+        }
         let block = waves(numbers, steps);
-        for (y, row) in block.as_chunks::<8>().0.iter().enumerate() {
-            self.pixels[at + y * line..][..8].copy_from_slice(row);
+        if side == 8 {
+            for (y, row) in block.as_chunks::<8>().0.iter().enumerate() {
+                self.pixels[at + y * line..][..8].copy_from_slice(row);
+            }
+            return;
+        }
+        let by = 8 / side;
+        for (y, rows) in block.chunks_exact(by * 8).enumerate() {
+            for (x, to) in self.pixels[at + y * line..][..side].iter_mut().enumerate() {
+                let sum = rows.chunks_exact(8).flat_map(|r| &r[x * by..(x + 1) * by]).map(|v| *v as usize);
+                *to = ((sum.sum::<usize>() + by * by / 2) / (by * by)) as u8;
+            }
         }
     }
 
     /// The line `y` of the whole picture, of this part.
     fn line(&self, y: usize, most: [usize; 2], out: &mut [u8]) {
-        let [w, h] = self.size;
-        let row = |y: usize| &self.pixels[y * self.stride * 8..][..w];
+        let [w, h] = self.small;
+        let row = |y: usize| &self.pixels[y * self.stride * self.side..][..w];
         match (most[0] as f32 / self.h as f32, most[1] as f32 / self.v as f32) {
             (1.0, 1.0) => out.copy_from_slice(row(y)),
             (2.0, 1.0) => doubled(row(y), row(y), [4, 8], out),
@@ -491,6 +538,12 @@ impl Part {
             }
         }
     }
+}
+
+/// How light a whole block is, from the first of its numbers.
+fn middle(first: i16, steps: &[u16; 64]) -> u8 {
+    let v = Wrapping(first as i32 * steps[0] as i32) << 2;
+    (((v + Wrapping(16)) >> 5).0 + 128).clamp(0, 255) as u8
 }
 
 /// The pixels of a block, from its waves: each step of Loeffler, Ligtenberg
@@ -514,8 +567,7 @@ fn waves(numbers: &[i16; 64], steps: &[u16; 64]) -> [u8; 64] {
     let mut out = [0; 64];
     let pixel = |v: N| (v.0 + 128).clamp(0, 255) as u8;
     if numbers[1..].iter().all(|v| *v == 0) {
-        let v = Wrapping(numbers[0] as i32 * steps[0] as i32) << 2;
-        return [pixel((v + Wrapping(16)) >> 5); 64];
+        return [middle(numbers[0], steps); 64];
     }
     let mut mid = [Wrapping(0); 64];
     for x in 0..8 {
@@ -531,11 +583,13 @@ fn waves(numbers: &[i16; 64], steps: &[u16; 64]) -> [u8; 64] {
 impl File {
     fn paint(mut self) -> Option<Picture> {
         for p in &mut self.parts {
-            for (i, numbers) in std::mem::take(&mut p.numbers).iter().enumerate() {
-                p.put(i, numbers);
+            for (i, own) in std::mem::take(&mut p.numbers).chunks_exact(p.each).enumerate() {
+                let mut numbers = [0; 64];
+                numbers[..own.len()].copy_from_slice(own);
+                p.put(i, &numbers);
             }
         }
-        let [w, h] = self.size;
+        let [w, h] = self.size.map(|v| v.div_ceil(self.by));
         let most = self.most();
         let mut out = Picture::new(w, h, self.most_pixels)?;
         let mut lines = vec![vec![0; w]; self.parts.len()];
@@ -568,7 +622,7 @@ impl File {
                 *to = [c[0], c[1], c[2], 255];
             }
         }
-        Some(out.upright(self.held))
+        Some(out)
     }
 }
 

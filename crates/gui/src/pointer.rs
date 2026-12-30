@@ -112,7 +112,7 @@ fn minus(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
 }
 
 fn within(d: [f32; 2], far: f32) -> bool {
-    d[0].hypot(d[1]) < far
+    axiokyn_base::maths::hypot(d[0], d[1]) < far
 }
 
 fn holds(size: [f32; 2], at: [f32; 2]) -> bool {

@@ -459,6 +459,16 @@ impl Window {
             self.give_mouse(MOVE);
         }
     }
+    pub fn show_menu(&self, [x, y]: [f64; 2]) {
+        let (link, menu) = (&self.desktop.link, self.desktop.link.names.menu);
+        let Some([left, top]) = self.position().filter(|_| link.supports(menu)) else { return };
+        self.desktop.mouse.taken();
+        // SAFETY: only numbers. The menu cannot have the mouse while it is held.
+        unsafe { (link.l.x.ungrab)(link.d, 0) };
+        link.ask(self.x, menu, [0, c_long::from(left) + x as c_long, c_long::from(top) + y as c_long, 0, 0]);
+        link.flush();
+        self.tell(Event::MouseTaken);
+    }
     pub fn drag_files(self: &Rc<Self>, all: &[PathBuf]) {
         self.desktop.out.start(&self.desktop, self, all);
     }

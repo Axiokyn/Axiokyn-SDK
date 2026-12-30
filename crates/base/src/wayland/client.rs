@@ -2,8 +2,8 @@
 //! is needed: the graphics drivers show things on its connection, so there is
 //! no way without it. What is said through it is in `protocol`.
 
-use axiokyn_base::functions;
-use axiokyn_base::library::Library;
+use crate::functions;
+use crate::library::Library;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::ptr::{NonNull, null, null_mut};
@@ -300,6 +300,23 @@ impl Display {
             std::io::ErrorKind::BrokenPipe => Ok(true),
             _ => Err(self.error(&e)),
         }
+    }
+
+    /// Waits until the desktop says something, and tells it to who listens.
+    /// For who has nothing else to wait for.
+    pub fn wait(&self) -> Result<(), String> {
+        while !self.prepare() {
+            self.dispatch()?;
+        }
+        let sent = self.flush().inspect_err(|_| self.leave())?;
+        // (If it has more to send, also until the desktop takes it.)
+        let mut got = false;
+        while !got {
+            let some = crate::sys::wait(&[(self.file(), !sent)], None);
+            got = some.map_err(|e| e.to_string()).inspect_err(|_| self.leave())?[0];
+        }
+        self.read()?;
+        self.dispatch()
     }
 
     /// Waits until the desktop has done all it was told.

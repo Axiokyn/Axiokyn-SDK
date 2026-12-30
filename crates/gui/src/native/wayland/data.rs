@@ -1,10 +1,10 @@
 //! What goes from one program to another: what is copied, what is only
 //! selected, for the middle button, and the files that are dragged.
 
-use super::protocol::*;
 use super::{Wayland, Window};
 use crate::field::Clipboard;
 use crate::native::{Event, sys};
+use axiokyn_base::wayland::protocol::*;
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -359,7 +359,7 @@ impl Drag {
 
 impl Inside {
     /// Whether what is offered now is that one.
-    fn owns(&self, selected: bool, it: super::client::Object) -> bool {
+    fn owns(&self, selected: bool, it: axiokyn_base::wayland::client::Object) -> bool {
         self.mine[usize::from(selected)].borrow().as_ref().is_some_and(|m| match m {
             Mine::Copied(_, s) => s.0 == it,
             Mine::Selected(_, s) => s.0 == it,

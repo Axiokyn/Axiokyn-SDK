@@ -839,14 +839,15 @@ export component KeysField is Box {
     given <bool> outside;                 // it is the desktop who asks for them
     callback picked(string);              // "Ctrl+Alt+N", or "" for none
     callback choose-outside();
-    own <bool> choosing: typed.has-keys;
+    shown <bool> choosing: typed.has-keys;
     changed choosing => { Prefs.choosing-keys(self.choosing); }
     reader-role: button;
     reader-name: root.name;
     reader-about: root.keys;
     reader-enabled: root.enabled;
-    reader-press => { root.start(); }
-    function start() {
+    reader-press => { root.take-keys(); }
+    // As if it was clicked: the next keys are the new ones.
+    public function take-keys() {
         if (root.outside) { root.choose-outside(); } else { typed.focus(); }
     }
     height: Theme.compact ? 28px : 34px;
@@ -887,9 +888,9 @@ export component KeysField is Box {
     area := Touch {
         enabled: root.enabled;
         cursor: pointer;
-        clicked => { root.start(); }
+        clicked => { root.take-keys(); }
     }
-    KeyRing { enabled: root.enabled && !root.choosing; pressed => { root.start(); } }
+    KeyRing { enabled: root.enabled && !root.choosing; pressed => { root.take-keys(); } }
 }
 
 // A rounded field, the magnifier inside it,
@@ -1548,6 +1549,7 @@ export component ScrollArea is Box {
     given <length> spacing: 0px;
     given <length> most: 100000px;       // the content no wider than this, centred
     shared <length> offset <-> pane.content-y;
+    shown <length> content-height: pane.content-height;
     own <length> side: max(root.margin, (root.width - root.most) / 2);
     pane := ScrollPane {
         width: root.width;

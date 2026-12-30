@@ -661,6 +661,7 @@ impl<'a> Vm<'a> {
                 let m = self.item().map_or([0.0; 4], |(t, i)| t.font_metrics(i));
                 Value::structure(m.map(|x| n(x as f64)))
             }
+            func::CHOSEN_TEXT => Value::Str(self.item().map(|(t, i)| crate::field::chosen(&t, i)).unwrap_or_default()),
             func::COLOR_SCHEME => n(self.tree.window().map_or(0, |w| w.color_scheme()) as f64),
             func::REDUCED_MOTION => Value::Bool(self.tree.window().is_some_and(|w| w.reduced_motion())),
             _ => Value::Void,

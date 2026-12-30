@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gui::platform::pictures::{Keeps, PicturePixel, PictureWindow};
 use gui::platform::{Stage, WindowPlace};
-use gui::{PhysicalSize, ScreenError};
+use gui::{LogicalSize, PhysicalSize, ScreenError};
 
 struct Offscreen {
     window: Rc<PictureWindow>,
@@ -55,13 +55,14 @@ pub fn install() -> Rc<PictureWindow> {
 
 /// Lays out, lets timers and animations settle, and saves a frame.
 pub fn capture(window: &PictureWindow, path: &str) {
-    let (w, h) = std::env::var("AXIOKYN_SCREENSHOT_SIZE")
+    let said = std::env::var("AXIOKYN_SCREENSHOT_SIZE")
         .ok()
-        .and_then(|s| s.split_once('x').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
-        .unwrap_or((1320u32, 840u32));
+        .and_then(|s| s.split_once('x').and_then(|(a, b)| Some(LogicalSize::new(a.parse().ok()?, b.parse().ok()?))));
     let scale: f32 = std::env::var("AXIOKYN_SCREENSHOT_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0);
-    let (pw, ph) = ((w as f32 * scale).round() as u32, (h as f32 * scale).round() as u32);
+    // The one that was said, or that or as near to it as the window can be.
+    let wanted = || said.unwrap_or_else(|| window.fit(LogicalSize::new(1320.0, 840.0))).to_physical(scale);
     window.tell_event(gui::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
+    let PhysicalSize { width: mut pw, height: mut ph } = wanted();
     window.set_size(PhysicalSize::new(pw, ph));
     let mut buffer = vec![PicturePixel::default(); (pw * ph) as usize];
     // AXIOKYN_SCREENSHOT_EVENTS="move:x,y;click:x,y;rclick:x,y;press:x,y": the pointer
@@ -89,6 +90,13 @@ pub fn capture(window: &PictureWindow, path: &str) {
                 Some(ms) => wait = ms.trim().parse().unwrap_or(0),
                 None => do_event(window, event),
             }
+        }
+        // Its limits may be others, with what is in it.
+        let now = wanted();
+        if (now.width, now.height) != (pw, ph) {
+            (pw, ph) = (now.width, now.height);
+            window.set_size(now);
+            buffer = vec![PicturePixel::default(); (pw * ph) as usize];
         }
         window.request_redraw();
         window.draw_if_wanted(|renderer| {
@@ -196,6 +204,7 @@ fn do_event(window: &PictureWindow, event: &str) {
             "escape" => Key::Escape.into(),
             "delete" => Key::Delete.into(),
             "tab" => Key::Tab.into(),
+            "menu" => Key::Menu.into(),
             other => other.into(),
         }),
         ("type", _) => at.chars().for_each(|c| key(c.into())),

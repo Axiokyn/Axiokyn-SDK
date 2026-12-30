@@ -9,7 +9,7 @@ use crate::defs::{NONE, REPEATER, item};
 use crate::draw::{self, Area, Key, Paint, Rect, Region, Rounded, Shape, Sheet, Stencil, Texture, round};
 use crate::graph;
 use crate::image::Image;
-use crate::path::{self, Cap, Fit, Join, Outline, Rule, Stroke, Style};
+use crate::path::{self, Cap, Fit, Join, Outline, Rule, Step, Stroke, Style};
 use crate::text::{Inks, Placed};
 use crate::tree::Tree;
 use crate::value::{Brush, Color};
@@ -68,6 +68,8 @@ pub struct Curve {
     pub cap: u32,
     pub join: u32,
     pub miter: f32,
+    /// How long each piece of the line is, and what is left between two; 0: whole.
+    pub dash: [f32; 2],
 }
 
 /// Where an element was the last time.
@@ -593,20 +595,25 @@ impl<'a> Painter<'a> {
         let at = [area.x0 - whole.x0 as f32 + half, area.y0 - whole.y0 as f32 + half];
         let place = |x: f32, y: f32| [x * scale + at[0], y * scale + at[1]];
         let steps = c.outline.steps(c.fit, size, c.view, c.width, place);
-        let mut paint = |b: &Brush, style: Style| {
+        let mut paint = |b: &Brush, steps: &[Step], style: Style| {
             let paint = Paint::new(b, alpha, area, scale);
             if !paint.is_clear() {
                 let (w, h) = (whole.width() as u32, whole.height() as u32);
-                let key = Key::Curve(path::fingerprint(&steps, &style, w, h));
-                let mask = if self.sheet.has(&key) { Vec::new() } else { path::mask(&steps, style, w, h) };
+                let key = Key::Curve(path::fingerprint(steps, &style, w, h));
+                let mask = if self.sheet.has(&key) { Vec::new() } else { path::mask(steps, style, w, h) };
                 self.sheet.stencil(seen, &self.rounds, &Stencil { key, mask: &mask, area: whole, paint: &paint });
             }
         };
-        paint(&c.fill, Style::Fill(Rule::NonZero));
+        paint(&c.fill, &steps, Style::Fill(Rule::NonZero));
         if c.width > 0.0 {
             let cap = [Cap::Butt, Cap::Round, Cap::Square][(c.cap as usize).min(2)];
             let join = [Join::Miter, Join::Round, Join::Bevel][(c.join as usize).min(2)];
-            paint(&c.stroke, Style::Stroke(Stroke { width: c.width * scale, cap, join, miter: c.miter }));
+            let line = Style::Stroke(Stroke { width: c.width * scale, cap, join, miter: c.miter });
+            if c.dash.iter().all(|x| *x > 0.0) {
+                paint(&c.stroke, &path::dashed(&steps, &c.dash.map(|x| x * scale), 0.0), line);
+            } else {
+                paint(&c.stroke, &steps, line);
+            }
         }
     }
 }

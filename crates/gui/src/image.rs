@@ -147,6 +147,12 @@ impl Image {
         }
     }
 
+    /// An icon in SVG, with a style sheet over the ones it has: with that a
+    /// desktop gives its colours to the icons of its theme.
+    pub fn from_styled_svg(file: &[u8], sheet: &str) -> Self {
+        Drawing::read_styled(file, sheet).map(|d| Self::of(Kind::Drawing(d))).unwrap_or_default()
+    }
+
     /// Its own size, in pixels.
     pub fn size(&self) -> crate::screen::PhysicalSize {
         let [width, height] = self.dims();

@@ -18,6 +18,8 @@ pub struct Request {
     pub multiple: bool,
     /// Save under a name (the suggested name).
     pub save_name: Option<String>,
+    /// The folder it starts in; empty, the one the desktop prefers.
+    pub folder: String,
     /// (name, patterns like "*.m3u") shown as the dialog's filters.
     pub filters: Vec<(String, Vec<String>)>,
     /// The window it goes over, as the system knows it (`Window::known_as`);
@@ -87,6 +89,11 @@ fn portal(request: &Request) -> Option<Vec<String>> {
         };
         options.push(("filters", Value::List("(sa(us))".into(), request.filters.iter().map(filter).collect())));
     }
+    if !request.folder.is_empty() {
+        // (Bytes, with a zero at the end.)
+        let bytes = request.folder.bytes().chain([0]).collect();
+        options.push(("current_folder", Value::Bytes(bytes)));
+    }
     let method = if let Some(name) = &request.save_name {
         options.push(("current_name", name.as_str().into()));
         "SaveFile"
@@ -119,8 +126,14 @@ fn fallback(request: &Request) -> Vec<String> {
     if request.multiple {
         zenity.args(["--multiple", "--separator", "\n"]);
     }
-    if let Some(name) = &request.save_name {
-        zenity.args(["--save", "--confirm-overwrite", "--filename", name]);
+    // Where it starts, and with what name.
+    let start = std::path::Path::new(&request.folder).join(request.save_name.as_deref().unwrap_or_default());
+    let start = start.to_string_lossy();
+    if !start.is_empty() {
+        zenity.args(["--filename", &start]);
+    }
+    if request.save_name.is_some() {
+        zenity.args(["--save", "--confirm-overwrite"]);
     }
     for p in &patterns {
         zenity.arg(format!("--file-filter={p}"));
@@ -129,15 +142,16 @@ fn fallback(request: &Request) -> Vec<String> {
         let mut kdialog = Command::new("kdialog");
         kdialog.args(["--title", &request.title]);
         let filter = patterns.join(" ");
+        let start = if start.is_empty() { "." } else { &start };
         if request.directory {
-            kdialog.args(["--getexistingdirectory", "."]);
-        } else if let Some(name) = &request.save_name {
-            kdialog.args(["--getsavefilename", name, &filter]);
+            kdialog.args(["--getexistingdirectory", start]);
+        } else if request.save_name.is_some() {
+            kdialog.args(["--getsavefilename", start, &filter]);
         } else {
             if request.multiple {
                 kdialog.args(["--multiple", "--separate-output"]);
             }
-            kdialog.args(["--getopenfilename", ".", &filter]);
+            kdialog.args(["--getopenfilename", start, &filter]);
         }
         kdialog.output().ok()
     });
@@ -178,6 +192,11 @@ fn windows_dialog(request: &Request) -> Vec<String> {
         Guid::new(0xc0b4e2f3_ba21_4773_8dba_335ec946eb8b),
         Guid::new(0x84bccd23_5fde_4cdb_aea4_af64b83d78ab), // IFileSaveDialog
     ];
+    const ITEM: Guid = Guid::new(0x43826d1e_e718_42ee_bc55_a1e261c37bfe); // IShellItem
+    #[link(name = "shell32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn SHCreateItemFromParsingName(path: *const u16, by: P, face: *const Guid, out: *mut P) -> Answer;
+    }
     // What is asked of it.
     const REPLACE: u32 = 2;
     const FOLDERS: u32 = 0x20;
@@ -231,6 +250,12 @@ fn windows_dialog(request: &Request) -> Vec<String> {
             }
             if let Some(ext) = default_extension(request) {
                 check(call!(dialog, 22, text(&ext).as_ptr() => *const u16))?;
+            }
+            // One that is not there: the dialog starts where it likes.
+            let folder = text(&request.folder.replace('/', "\\"));
+            let there = |out| SHCreateItemFromParsingName(folder.as_ptr(), null_mut(), &ITEM, out);
+            if let (false, Ok(item)) = (request.folder.is_empty(), got(there)) {
+                check(call!(dialog, 12, item.raw() => P))?;
             }
             if let Some(name) = &request.save_name {
                 check(call!(dialog, 15, text(name).as_ptr() => *const u16))?;
