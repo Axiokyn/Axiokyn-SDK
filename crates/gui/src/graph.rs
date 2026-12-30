@@ -687,6 +687,12 @@ pub fn keep_moving() {
     with(|g| g.moving = true);
 }
 
+/// The same, if it is something that has to be worked out again as time goes
+/// by: a function that asks for the time once needs no more frames.
+pub fn keep_moving_who_asks() {
+    with(|g| g.moving |= g.current != NONE);
+}
+
 /// How many nodes exist and how many are free, to look for leaks.
 pub fn count() -> (usize, usize) {
     with(|g| (g.cells.len(), g.free.iter().map(|(n, f)| *n as usize * f.len()).sum()))

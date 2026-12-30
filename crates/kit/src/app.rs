@@ -46,6 +46,12 @@ pub struct AppInfo {
     /// Opening it again brings the open window to the front instead of
     /// starting a second one.
     pub one_instance: bool,
+    /// Settings › General offers to start it with the session. With an icon in
+    /// the panel, it starts there, without its window.
+    pub autostart: bool,
+    /// KDE does not leave a line under the window when it is moved: its
+    /// windows have no shadow, which is what hides it there.
+    pub clean_edges: bool,
 }
 
 impl AppInfo {
@@ -63,6 +69,8 @@ impl AppInfo {
         icons: &[],
         defaults: &[],
         one_instance: true,
+        autostart: false,
+        clean_edges: false,
     };
 
     /// The PNG icon nearest to `size` pixels, the larger of two as near.

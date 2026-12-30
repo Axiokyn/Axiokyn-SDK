@@ -15,6 +15,7 @@ export global Icons {
     shown <image> breeze-min: @picture("../icons/breeze-min.svg");
     shown <image> breeze-restore: @picture("../icons/breeze-restore.svg");
     shown <image> calendar: Theme.solid-icons ? @picture("../icons/solid/calendar.svg") : @picture("../icons/calendar.svg");
+    shown <image> chart: Theme.solid-icons ? @picture("../icons/solid/chart.svg") : @picture("../icons/chart.svg");
     shown <image> check: Theme.solid-icons ? @picture("../icons/solid/check.svg") : @picture("../icons/check.svg");
     shown <image> chevron-down: Theme.solid-icons ? @picture("../icons/solid/chevron-down.svg") : @picture("../icons/chevron-down.svg");
     shown <image> chevron-right: Theme.solid-icons ? @picture("../icons/solid/chevron-right.svg") : @picture("../icons/chevron-right.svg");
@@ -49,11 +50,13 @@ export global Icons {
     shown <image> minus: Theme.solid-icons ? @picture("../icons/solid/minus.svg") : @picture("../icons/minus.svg");
     shown <image> monitor: Theme.solid-icons ? @picture("../icons/solid/monitor.svg") : @picture("../icons/monitor.svg");
     shown <image> more: @picture("../icons/more.svg");
+    shown <image> next: Theme.solid-icons ? @picture("../icons/solid/next.svg") : @picture("../icons/next.svg");
     shown <image> palette: Theme.solid-icons ? @picture("../icons/solid/palette.svg") : @picture("../icons/palette.svg");
     shown <image> pause: Theme.solid-icons ? @picture("../icons/solid/pause.svg") : @picture("../icons/pause.svg");
     shown <image> pin: Theme.solid-icons ? @picture("../icons/solid/pin.svg") : @picture("../icons/pin.svg");
     shown <image> play: Theme.solid-icons ? @picture("../icons/solid/play.svg") : @picture("../icons/play.svg");
     shown <image> plus: Theme.solid-icons ? @picture("../icons/solid/plus.svg") : @picture("../icons/plus.svg");
+    shown <image> previous: Theme.solid-icons ? @picture("../icons/solid/previous.svg") : @picture("../icons/previous.svg");
     shown <image> quit: @picture("../icons/quit.svg");
     shown <image> redo: @picture("../icons/redo.svg");
     shown <image> refresh: Theme.solid-icons ? @picture("../icons/solid/refresh.svg") : @picture("../icons/refresh.svg");

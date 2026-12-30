@@ -222,11 +222,10 @@ enums! {
         "not-allowed" "grab" "grabbing" "col-resize" "row-resize" "n-resize" "e-resize" "s-resize" "w-resize"
         "ne-resize" "nw-resize" "se-resize" "sw-resize" "ew-resize" "ns-resize" "nesw-resize" "nwse-resize"
     ];
+    // (In the order of `defs::told::ROLES`.)
     ROLE "Role" [
-        "none" "button" "checkbox" "combobox" "groupbox" "image" "list" "slider" "spinbox" "tab" "tab-list"
-        "tab-panel" "text" "table" "tree" "progress-indicator" "text-input" "switch" "list-item" "radio-button"
-        "radio-group" "window-title-bar" "banner" "complementary" "content-asked_room" "form" "main" "navigation"
-        "region" "search"
+        "none" "button" "checkbox" "switch" "radio" "choice" "tab" "tabs" "list" "row" "table" "image" "slider"
+        "progress" "link" "menu" "menu-item" "heading" "text" "group" "dialog" "alert" "tip"
     ];
 }
 
@@ -287,7 +286,6 @@ pub enum Base {
     Content,
     Clip,
     Opacity,
-    Transform,
     /// Stands for a `for` or an `if`.
     Repeater,
     /// Has properties and nothing to see.
@@ -343,7 +341,7 @@ impl Base {
             (Base::Text, "overflow") => Enum(&OVERFLOW),
             (Base::Text | Base::Input, "text" | "font-family") => String,
             (Base::Text | Base::Input, "color") => Brush,
-            (Base::Text | Base::Input, "font-size" | "letter-spacing") => Length,
+            (Base::Text | Base::Input, "font-size") | (Base::Text, "letter-spacing") => Length,
             (Base::Text | Base::Input, "font-weight") => Int,
             (Base::Text | Base::Input, "line-height") => Float,
             (Base::Text | Base::Input, "align-across") => Enum(&TEXT_H),
@@ -361,6 +359,7 @@ impl Base {
             (Base::Image, "recolor") => Brush,
             (Base::Image, "fitting") => Enum(&FITTING),
             (Base::Image, "sampling") => Enum(&RENDERING),
+            (Base::Image, "turn") => Angle,
             (Base::Path, "drawing") => String,
             (Base::Path, "elements") => Path,
             (Base::Path, "fill" | "stroke") => Brush,
@@ -402,9 +401,7 @@ impl Base {
             (_, "padding" | "padding-left" | "padding-right" | "padding-top" | "padding-bottom") => Length,
             (_, "grow-across" | "grow-down" | "opacity") => Float,
             (_, "visible" | "clip") => Bool,
-            (_, "turn") => Angle,
-            (_, "scale-x" | "scale-y") => Float,
-            (_, "turn-around" | "window-position") => structure("Point"),
+            (_, "window-position") => structure("Point"),
             // Kept by the compiler: see `lower`.
             (_, "room-h" | "room-v" | "own-room-h" | "own-room-v") => Room,
             (Base::Window | Base::Popup, "fixed-width" | "fixed-height") => Length,

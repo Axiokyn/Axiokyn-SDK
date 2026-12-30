@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Groups that open and close, and the panel at the right with what is known of
+// the thing picked.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { UiText, Label, KeyRing, IconButton, ScrollPane, OverlayScrollBar } from "controls.ui";
+
+// A title that shows what is under it, or not. `key`-less: the app keeps
+// `open` if it is to be kept.
+export component Fold is Down {
+    given <string> title;
+    given <string> note;                 // at the right: how many, how much
+    shared <bool> open: true;
+    callback toggled(bool);
+    function flip() {
+        root.open = !root.open;
+        root.toggled(root.open);
+    }
+    spacing: 4px;
+    Box {
+        reader-role: button;
+        reader-open: root.open;
+        reader-press => { root.flip(); }
+        height: Theme.compact ? 26px : 32px;
+        roundness: Theme.radius-small;
+        background: area.under-mouse ? Theme.hover : transparent;
+        Image {
+            x: 6px;
+            width: 14px;
+            height: 14px;
+            source: Icons.chevron-right;
+            turn: root.open ? 90deg : 0deg;
+            recolor: Theme.text-dim;
+            animate turn { duration: Theme.quick; }
+        }
+        UiText {
+            x: 26px;
+            y: round((parent.height - self.font-line) / 2px) * 1px;
+            width: max(0px, note-text.x - 8px - self.x);
+            text: root.title;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: cut-short;
+        }
+        note-text := UiText {
+            x: parent.width - 10px - self.wanted-width;
+            y: round((parent.height - self.font-line) / 2px) * 1px;
+            text: root.note;
+            font-family: Theme.tnum-family;
+            font-size: 12px;
+            color: Theme.text-dim;
+        }
+        area := Touch {
+            cursor: pointer;
+            clicked => { root.flip(); }
+        }
+        KeyRing { out: -2px; pressed => { root.flip(); } }
+    }
+    inner := Down {
+        spacing: 6px;
+        padding-left: 26px;
+        height: root.open ? self.wanted-height : 0px;
+        visible: root.open;
+        clip: true;
+        @inside
+    }
+}
+
+export struct Fact {
+    name: string,
+    value: string,
+}
+
+// What is known of something: a name at the left, dimmer, and what it is.
+export component Facts is Down {
+    given <[Fact]> facts;
+    given <length> names: 96px;
+    spacing: 6px;
+    for f in root.facts: Across {
+        spacing: 10px;
+        Label {
+            min-width: root.names;
+            max-width: root.names;
+            text: f.name;
+            font-size: 12px;
+            color: Theme.text-dim;
+        }
+        Label {
+            grow-across: 1;
+            text: f.value;
+            font-size: 12px;
+        }
+    }
+}
+
+// A panel at a side of the page, with its title, that can be closed. Its place
+// and its width are the app's (with a `Splitter`, if it can change).
+export component SidePanel is Box {
+    given <string> title;
+    given <bool> closes: true;
+    callback closed();
+    background: Theme.frame;
+    Box {
+        width: 1px;
+        x: 0px;
+        background: Theme.border;
+    }
+    UiText {
+        x: 17px;
+        y: round((44px - self.font-line) / 2px) * 1px;
+        width: root.width - self.x - 48px;
+        reader-role: heading;
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        overflow: cut-short;
+    }
+    if root.closes: IconButton {
+        x: root.width - 8px - self.width;
+        y: 6px;
+        icon: Icons.close;
+        icon-size: 16px;
+        tooltip: @say("Kit" => "Close");
+        clicked => { root.closed(); }
+    }
+    pane := ScrollPane {
+        x: 1px;
+        y: 44px;
+        width: root.width - 1px;
+        height: root.height - 44px;
+        content-height: body.wanted-height;
+        body := Down {
+            width: pane.width;
+            padding: 16px;
+            padding-top: 4px;
+            spacing: 12px;
+            align: start;
+            @inside
+        }
+    }
+    OverlayScrollBar {
+        x: root.width - 10px;
+        y: pane.y;
+        width: 10px;
+        height: pane.height;
+        position: -pane.content-y;
+        page: pane.height;
+        range: max(0px, pane.content-height - pane.height);
+        visible: pane.content-height > pane.height;
+        scroll-to(y) => { pane.content-y = -clamp(y, 0px, max(0px, pane.content-height - pane.height)); }
+    }
+}

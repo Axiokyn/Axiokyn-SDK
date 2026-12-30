@@ -4,12 +4,16 @@
 
 export { Theme, TextMetrics, Pointer } from "theme.ui";
 export { Icons } from "icons.ui";
-export { Shell, Prefs, Overlay, Menus, Dialogs, Drops } from "shared.ui";
-export { AppWindow, ToolWindow, FramedWindow, TopBar, TitleBar, StatusBar, Brand, DragArea, BarButton } from "window.ui";
+export { Shell, Prefs, Overlay, Menus, Dialogs, Drops, Panes, TableColumn, TableCell, TableRow, GridTile } from "shared.ui";
+export { AppWindow, ToolWindow, EdgeWindow, FramedWindow, TopBar, TitleBar, StatusBar, Brand, DragArea, BarButton } from "window.ui";
 export { WindowActions, WindowButtons, WindowOutline, ResizeGrips } from "chrome.ui";
 export { NavItem, Sidebar, SectionBand, NavButton, Splitter } from "sidebar.ui";
-export { Opt, UiText, Label, Heading, Note, SectionLabel, KeyRing, Button, IconButton, Tip, InfoTip, Link, Switch, CheckBox, ComboBox, Segmented, NumberField, TextField, SearchField, Slider, SliderFace, ProgressBar, Spinner, Badge, Card, Row, Line, Divider, TabItem, TabStrip, ScrollPane, LongList, OverlayScrollBar, ScrollArea } from "controls.ui";
+export { Opt, UiText, Label, Heading, Note, SectionLabel, KeyRing, Button, IconButton, Tip, InfoTip, Link, Switch, CheckBox, ComboBox, Segmented, NumberField, TextField, TextArea, KeysField, SearchField, Slider, SliderFace, ProgressBar, Spinner, Badge, Card, Row, Line, Divider, TabItem, TabStrip, ScrollPane, LongList, OverlayScrollBar, ScrollArea } from "controls.ui";
 export { ContextArea, Sheet } from "overlay.ui";
-export { ScrollPage, ListPane, ListRow, EmptyState } from "lists.ui";
-export { SwitchRow, ChoiceRow, ComboRow, SliderRow, NumberRow, TextRow } from "prefs.ui";
+export { ScrollPage, ListPane, ListRow, PaneRow, DropTarget, DragOut, GridPane, Tile, EmptyState } from "lists.ui";
+export { TablePane } from "table.ui";
+export { Fader, Stepper, Pills, PillItem, Swatches, Shade, Rating } from "pickers.ui";
+export { Fold, Facts, Fact, SidePanel } from "panels.ui";
+export { Graph, Sparkline, Curves } from "graph.ui";
+export { ShortcutRow, SwitchRow, ChoiceRow, ComboRow, SliderRow, NumberRow, TextRow } from "prefs.ui";
 export { KitSettings, SettingsTabs } from "settings.ui";

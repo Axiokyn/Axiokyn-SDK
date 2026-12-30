@@ -6,7 +6,7 @@
 
 import { Theme } from "theme.ui";
 import { Prefs } from "shared.ui";
-import { Opt, Row, Line, Switch, ComboBox, Segmented, Slider, NumberField, TextField, UiText } from "controls.ui";
+import { Opt, Row, Line, Switch, ComboBox, Segmented, Slider, NumberField, TextField, KeysField, UiText } from "controls.ui";
 
 export component SwitchRow is Row {
     given <string> key;
@@ -18,6 +18,22 @@ export component SwitchRow is Row {
         enabled: root.enabled;
         checked: Prefs.flag(root.key);
         toggled(on) => { Prefs.set-flag(root.key, on); }
+    }
+}
+
+// The keys of a shortcut of the whole desktop: `key` is the id it was given in
+// `Kit::shortcut`. There is none where the desktop has no such thing.
+export component ShortcutRow is Row {
+    given <string> key;
+    visible: Prefs.has-shortcuts;
+    title: Prefs.shortcut-text(root.key);
+    description: Prefs.shortcut-wrong(root.key);
+    KeysField {
+        name: root.title;
+        keys: Prefs.shortcut-keys(root.key);
+        outside: Prefs.shortcuts-outside;
+        picked(keys) => { Prefs.set-shortcut(root.key, keys); }
+        choose-outside => { Prefs.choose-outside(); }
     }
 }
 
@@ -102,6 +118,7 @@ export component TextRow is Row {
     changed value => { field.text = self.value; }
     field := TextField {
         width: root.preferred;
+        name: root.title;
         placeholder: root.placeholder;
         text: Prefs.text(root.key);
         edited(t) => { Prefs.set-text(root.key, t); }

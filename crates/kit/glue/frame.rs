@@ -5,14 +5,16 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use axiokyn_kit::curve::line;
 use axiokyn_kit::geometry::{self, Geometry};
 use axiokyn_kit::window_drag::{self, Happened};
 use axiokyn_kit::{desktop, metrics};
+use gui::native::{DesktopWindow, Stuck};
 use gui::{Handle, Timer};
 
 use super::{Kit, gui, menus, theme};
 use crate::{
-    Appearance, Dialogs, Drops, Menus, Pointer, Prefs, SettingsWindow, Shell, Skins, TextMetrics, Theme, WindowActions,
+    Appearance, Curves, Dialogs, Drops, Menus, Panes, Pointer, Prefs, SettingsWindow, Shell, Skins, TextMetrics, Theme, WindowActions,
 };
 
 /// A window with the kit's globals: all those of an app's design.
@@ -27,6 +29,8 @@ pub trait KitWindow: Handle + 'static {
     fn menus(&self) -> Menus<'_>;
     fn dialogs(&self) -> Dialogs<'_>;
     fn drops(&self) -> Drops<'_>;
+    fn panes(&self) -> Panes<'_>;
+    fn curves(&self) -> Curves<'_>;
     fn appearance(&self) -> Appearance<'_>;
 }
 
@@ -43,6 +47,8 @@ where
     for<'a> Menus<'a>: gui::Global<'a, C>,
     for<'a> Dialogs<'a>: gui::Global<'a, C>,
     for<'a> Drops<'a>: gui::Global<'a, C>,
+    for<'a> Panes<'a>: gui::Global<'a, C>,
+    for<'a> Curves<'a>: gui::Global<'a, C>,
     for<'a> Appearance<'a>: gui::Global<'a, C>,
 {
     fn theme(&self) -> Theme<'_> {
@@ -75,6 +81,12 @@ where
     fn drops(&self) -> Drops<'_> {
         self.global()
     }
+    fn panes(&self) -> Panes<'_> {
+        self.global()
+    }
+    fn curves(&self) -> Curves<'_> {
+        self.global()
+    }
     fn appearance(&self) -> Appearance<'_> {
         self.global()
     }
@@ -89,6 +101,7 @@ pub(super) struct View<'a> {
     pub prefs: Prefs<'a>,
     pub menus: Menus<'a>,
     pub dialogs: Dialogs<'a>,
+    pub panes: Panes<'a>,
     pub appearance: Appearance<'a>,
 }
 
@@ -101,6 +114,8 @@ pub(super) struct Frame {
     look: Look,
     /// Its size when it was not maximized, in logical pixels.
     size: Cell<Option<(u32, u32)>>,
+    /// The app says its size each time.
+    on_edge: Cell<bool>,
     pub menu: RefCell<menus::Open>,
     pub answer: RefCell<Option<menus::Answer>>,
 }
@@ -131,6 +146,7 @@ impl Kit {
                     prefs: w.prefs(),
                     menus: w.menus(),
                     dialogs: w.dialogs(),
+                    panes: w.panes(),
                     appearance: w.appearance(),
                 });
             }
@@ -139,6 +155,7 @@ impl Kit {
             key: key.to_owned(),
             look,
             size: Cell::new(None),
+            on_edge: Cell::new(false),
             menu: RefCell::default(),
             answer: RefCell::default(),
         });
@@ -153,10 +170,14 @@ impl Kit {
         }
         drop(frames);
         install_metrics(window);
+        window.curves().on_path(|values, from, to, width, height, down| {
+            line(&gui::Model::iter(&values).collect::<Vec<f32>>(), (from, to), (width, height), down).into()
+        });
         self.fill_shell(window);
         self.connect_frame(window, index);
         self.connect_prefs(window);
         self.connect_menus(window, index);
+        self.connect_panes(window);
         self.connect_ground(window);
         self.apply_look(&frame);
         self.fill_prefs(&frame);
@@ -189,12 +210,25 @@ impl Kit {
             return Ok(());
         }
         window.show()?;
-        let is_it = |f: &&Rc<Frame>| f.with(|v| std::ptr::eq(v.window, window.window())).unwrap_or(false);
-        let key = self.0.frames.borrow().iter().find(is_it).map(|f| f.key.clone());
-        if key.and_then(|k| self.kept_geometry(&k)).is_some_and(|g| g.maximized) {
+        if self.frame_of(window).and_then(|f| self.kept_geometry(&f.key)).is_some_and(|g| g.maximized) {
             window.window().set_maximized(true);
             window.actions().set_maximized(true);
         }
+        Ok(())
+    }
+
+    fn frame_of<C: KitWindow>(&self, window: &C) -> Option<Rc<Frame>> {
+        let is_it = |f: &&Rc<Frame>| f.with(|v| std::ptr::eq(v.window, window.window())).unwrap_or(false);
+        self.0.frames.borrow().iter().find(is_it).cloned()
+    }
+
+    /// Shows an `EdgeWindow` (`attach` it first) on an edge of the screen, or
+    /// moves it to another one. `window.hide()` takes it away. (On GNOME's
+    /// Wayland there is no such thing: it is one more of the windows.)
+    pub fn show_on_edge<C: KitWindow>(&self, window: &C, how: Stuck) -> super::Result {
+        self.frame_of(window).iter().for_each(|f| f.on_edge.set(true));
+        window.window().stick(Some(how));
+        window.show()?;
         Ok(())
     }
 
@@ -305,6 +339,7 @@ impl Kit {
                     pointer.set_presses(pointer.get_presses().wrapping_add(1));
                 }
                 Happened::Scaled => w.shell().invoke_ground_changed(),
+                Happened::Taken(taken) => kit.files_went(taken),
             }
         });
     }
@@ -347,7 +382,7 @@ impl Kit {
 
     pub(super) fn keep_geometry(&self, frame: &Frame) {
         let now = frame.with(|v| v.window.is_visible().then(|| (v.window.is_maximized(), size(v.window))));
-        let Some(Some((maximized, now))) = now else { return };
+        let Some(Some((maximized, now))) = now.filter(|_| !frame.on_edge.get()) else { return };
         // Maximized: the size it goes back to.
         let before = || frame.size.get().or_else(|| self.kept_geometry(&frame.key).map(|g| (g.width, g.height)));
         let (width, height) = if maximized { before().unwrap_or(now) } else { now };

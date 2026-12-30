@@ -6,8 +6,8 @@
 # instead of minutes, for AppImages to try out; publish without it.
 # The runtime it starts with is an AppImage type 2 one, in the SDK's
 # target/appimage-runtime-x86_64 or in $APPIMAGE_RUNTIME (get one from
-# https://github.com/AppImage/type2-runtime/releases). The squashfs is written
-# by tools/mkappimage: no appimagetool is needed.
+# https://github.com/AppImage/type2-runtime/releases). tools/mkappimage does
+# the rest: no appimagetool is needed.
 # The program is built against this system's glibc: it runs on distributions
 # with the same one or newer.
 set -euo pipefail
@@ -45,6 +45,9 @@ out="$app/dist/${name// /-}-x86_64.AppImage"
 # Written aside and renamed over: an AppImage still running (being tried)
 # cannot be written to ("Text file busy"), but it can be replaced.
 "$sdk/target/release/mkappimage" "$dir" "$runtime" "$out.part"
+# What comes out of it has to be what was put in.
+(cd "$work" && "$out.part" --appimage-extract > /dev/null && diff -r --no-dereference AppDir squashfs-root)
+rm -rf "${work:?}/squashfs-root"
 mv -f "$out.part" "$out"
 (cd "$app/dist" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
 echo "$out"

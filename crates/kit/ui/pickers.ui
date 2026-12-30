@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// More ways to say how much and which ones. As in controls.ui, a value the
+// app holds stays the app's: these say what it should be.
+
+import { Theme, TextMetrics } from "theme.ui";
+import { Icons } from "icons.ui";
+import { UiText, KeyRing, Tip, Opt } from "controls.ui";
+
+// An amount from the bottom to the top, filled from `origin`: the lowest one,
+// or the middle of what can go both ways. A double click takes it back there.
+export component Fader is Box {
+    given <float> value;
+    given <float> from: 0;
+    given <float> to: 1;
+    given <float> step: 0;
+    given <float> origin: root.from;
+    given <bool> enabled: true;
+    callback moved(float);
+    callback released(float);
+    shown <bool> dragging: area.pressed;
+    reader-role: slider;
+    reader-now: root.value;
+    reader-least: root.from;
+    reader-most: root.to;
+    reader-step: root.nudge;
+    reader-enabled: root.enabled;
+    reader-move-to(v) => { root.say(root.stepped(v)); }
+    own <float> held: -1;
+    own <float> span: max(0.000001, root.to - root.from);
+    own <float> shown: root.held >= 0 ? root.held : clamp((root.value - root.from) / root.span, 0, 1);
+    changed value => { if (!area.pressed) { root.held = -1; } }
+    own <float> nudge: root.step > 0 ? max(root.step, root.span / 100) : root.span / 50;
+    own <bool> active: area.under-mouse || area.pressed || ring.has-keys;
+    // The middle of the knob, half of it in from each end.
+    own <length> way: max(1px, root.height - 14px);
+    pure function y-of(place: float) -> length { return 7px + (1 - place) * root.way; }
+    own <length> knob-y: self.y-of(self.shown);
+    own <length> origin-y: self.y-of(clamp((root.origin - root.from) / root.span, 0, 1));
+    width: 26px;
+    wanted-height: 140px;
+    min-height: 60px;
+    opacity: root.enabled ? 1 : 0.45;
+    Box {
+        x: (root.width - 4px) / 2;
+        width: 4px;
+        roundness: 2px;
+        background: Theme.text.with-opacity(Theme.dark ? 0.08 : 0.13);
+    }
+    Box {
+        x: (root.width - 4px) / 2;
+        y: min(root.knob-y, root.origin-y);
+        width: 4px;
+        height: abs(root.knob-y - root.origin-y);
+        roundness: 2px;
+        background: root.enabled ? Theme.accent : Theme.text-faint;
+    }
+    Box {
+        own <length> d: area.pressed ? 16px : 14px;
+        x: (root.width - self.d) / 2;
+        y: root.knob-y - self.d / 2;
+        width: self.d;
+        height: self.d;
+        roundness: self.d / 2;
+        background: Theme.dark ? white : Theme.surface;
+        border-width: root.active ? 2px : Theme.dark ? 0px : 1px;
+        border-color: root.active ? Theme.accent : Theme.border;
+    }
+    pure function amount(place: float) -> float { return root.stepped(root.from + place * root.span); }
+    pure function stepped(v: float) -> float {
+        return clamp(root.step > 0 ? root.from + round((v - root.from) / root.step) * root.step : v, root.from, root.to);
+    }
+    function say(v: float) {
+        root.moved(v);
+        root.released(v);
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        own <bool> taken;
+        pure function place() -> float { return clamp(1 - (self.mouse-y - 7px) / root.way, 0, 1); }
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                self.taken = true;
+                root.held = self.place();
+                root.moved(root.amount(root.held));
+            } else if (e.kind == MouseKind.up && self.taken) {
+                self.taken = false;
+                root.released(root.amount(root.held));
+                root.held = -1;
+            }
+        }
+        moved => {
+            if (self.pressed && self.taken) {
+                root.held = self.place();
+                root.moved(root.amount(root.held));
+            }
+        }
+        clicked-twice => {
+            self.taken = false;
+            root.held = -1;
+            root.say(root.origin);
+        }
+    }
+    ring := KeyRing {
+        enabled: root.enabled;
+        steps: true;
+        // (Down is the next one of the keys, and less of this.)
+        stepped(by) => { root.say(root.stepped(root.value - by * root.nudge)); }
+    }
+}
+
+// A number changed one step at a time, with the least and the most it can be.
+export component Stepper is Box {
+    given <float> value;
+    given <float> from: 0;
+    given <float> to: 100;
+    given <float> step: 1;
+    given <int> decimals: 0;
+    given <string> suffix;
+    given <bool> enabled: true;
+    callback edited(float);
+    reader-role: slider;
+    reader-now: root.value;
+    reader-least: root.from;
+    reader-most: root.to;
+    reader-step: root.step;
+    reader-enabled: root.enabled;
+    reader-move-to(v) => { root.edited(clamp(v, root.from, root.to)); }
+    own <string> shown: (root.decimals == 0 ? "" + round(root.value) : root.value.with-decimals(root.decimals)) + root.suffix;
+    // As wide as the widest it can say, so that the buttons stay put.
+    own <length> most: max(self.width-of(root.from), self.width-of(root.to));
+    pure function width-of(v: float) -> length {
+        return TextMetrics.tnum-width((root.decimals == 0 ? "" + round(v) : v.with-decimals(root.decimals)) + root.suffix, 13px, 400);
+    }
+    function go(by: int) {
+        if (root.enabled) { root.edited(clamp(root.value + by * root.step, root.from, root.to)); }
+    }
+    width: ceil(root.most / 1px) * 1px + 20px + 2 * self.height;
+    height: Theme.compact ? 26px : 32px;
+    roundness: Theme.radius-small;
+    opacity: root.enabled ? 1 : 0.5;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: Theme.border;
+    for by in [-1, 1]: Touch {
+        own <bool> able: root.enabled && (by < 0 ? root.value > root.from : root.value < root.to);
+        x: by < 0 ? 0px : root.width - self.width;
+        width: root.height;
+        enabled: self.able;
+        cursor: pointer;
+        clicked => { root.go(by); }
+        // Held down, it goes on.
+        Timer {
+            interval: 90ms;
+            own <int> times;
+            running: parent.pressed && parent.under-mouse;
+            changed running => { self.times = 0; }
+            triggered => {
+                self.times += 1;
+                if (self.times > 4) { root.go(by); }
+            }
+        }
+        Box {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            roundness: max(0px, Theme.radius-small - 1px);
+            background: parent.able && parent.pressed ? Theme.border : parent.able && parent.under-mouse ? Theme.hover : transparent;
+        }
+        Image {
+            width: 14px;
+            height: 14px;
+            source: by < 0 ? Icons.minus : Icons.plus;
+            recolor: parent.able ? Theme.text-dim : Theme.text-faint;
+        }
+    }
+    UiText {
+        x: root.height;
+        y: round((root.height - self.font-line) / 2px) * 1px;
+        width: root.width - 2 * root.height;
+        text: root.shown;
+        font-family: Theme.tnum-family;
+        font-size: 13px;
+        align-across: center;
+    }
+    KeyRing {
+        enabled: root.enabled;
+        steps: true;
+        stepped(by) => { root.go(by); }
+    }
+}
+
+export struct PillItem {
+    text: string,
+    value: string,
+    icon: image,
+    has-icon: bool,
+    count: string,
+    on: bool,
+}
+
+// What is shown and what is not: any number of them can be on. One row; the
+// ones that do not fit are reached by moving it.
+export component Pills is Box {
+    given <[PillItem]> items;
+    callback toggled(string, bool);
+    height: Theme.compact ? 26px : 30px;
+    row := Mover {
+        width: root.width;
+        height: root.height;
+        content-width: all.wanted-width;
+        all := Across {
+            width: self.wanted-width;
+            height: root.height;
+            spacing: 6px;
+            for item in root.items: Box {
+                reader-role: checkbox;
+                reader-checked: item.on;
+                reader-press => { root.toggled(item.value, !item.on); }
+                own <color> ink: item.on ? Theme.accent : Theme.text;
+                own <length> text-x: 12px + (item.has-icon ? 20px : 0px);
+                width: ceil((self.text-x + label.wanted-width + (item.count != "" ? count.wanted-width + 6px : 0px)) / 1px) * 1px + 12px;
+                height: root.height;
+                roundness: self.height / 2;
+                background: item.on ? Theme.accent-soft : area.under-mouse ? Theme.hover : Theme.surface-hi;
+                border-width: 1px;
+                border-color: item.on ? Theme.accent : Theme.border;
+                if item.has-icon: Image {
+                    x: 11px;
+                    width: 14px;
+                    height: 14px;
+                    source: item.icon;
+                    recolor: item.on ? Theme.accent : Theme.text-dim;
+                }
+                label := UiText {
+                    x: parent.text-x;
+                    y: round((parent.height - self.font-line) / 2px) * 1px;
+                    text: item.text;
+                    font-size: 12px;
+                    // (Medium in both: it does not get wider when it is on.)
+                    font-weight: 500;
+                    color: parent.ink;
+                }
+                count := UiText {
+                    x: label.x + label.wanted-width + 6px;
+                    y: round((parent.height - self.font-line) / 2px) * 1px;
+                    visible: item.count != "";
+                    text: item.count;
+                    font-family: Theme.tnum-family;
+                    font-size: 11px;
+                    color: Theme.text-dim;
+                }
+                area := Touch {
+                    cursor: pointer;
+                    clicked => { root.toggled(item.value, !item.on); }
+                }
+                KeyRing {
+                    out: 2px;
+                    corner: parent.height / 2;
+                    pressed => { root.toggled(item.value, !item.on); }
+                }
+            }
+        }
+    }
+}
+
+export struct Shade {
+    tone: color,
+    value: string,
+    text: string,           // its name: the tooltip
+}
+
+// One colour of a few.
+export component Swatches is Across {
+    given <[Shade]> colours;
+    given <string> current;
+    given <length> size: 24px;
+    callback picked(string);
+    reader-role: group;
+    spacing: 8px;
+    align: start;
+    for c in root.colours: Box {
+        own <bool> chosen: c.value == root.current;
+        reader-role: radio;
+        reader-name: c.text;
+        reader-checked: self.chosen;
+        reader-press => { root.picked(c.value); }
+        width: root.size;
+        height: root.size;
+        roundness: self.width / 2;
+        background: c.tone;
+        // A rim, for one like the ground.
+        border-width: 1px;
+        border-color: Theme.text.with-opacity(0.18);
+        if self.chosen: Box {
+            x: -3px;
+            y: -3px;
+            width: parent.width + 6px;
+            height: parent.height + 6px;
+            roundness: self.width / 2;
+            border-width: 2px;
+            border-color: Theme.text;
+        }
+        if self.chosen: Image {
+            width: round(root.size / 2px) * 1px;
+            height: self.width;
+            source: Icons.check;
+            // What is seen on the colour, whichever it is.
+            recolor: 0.299 * c.tone.red + 0.587 * c.tone.green + 0.114 * c.tone.blue > 140 ? black : white;
+        }
+        area := Touch {
+            cursor: pointer;
+            clicked => { root.picked(c.value); }
+        }
+        if c.text != "": Tip { text: c.text; hot: area.under-mouse; }
+        KeyRing {
+            corner: root.size / 2;
+            pressed => { root.picked(c.value); }
+        }
+    }
+}
+
+// Zero to five stars; the one there already takes it back to none.
+export component Rating is Box {
+    given <int> value;
+    given <length> size: 18px;
+    given <bool> enabled: true;
+    callback picked(int);
+    reader-role: slider;
+    reader-now: root.value;
+    reader-most: 5;
+    reader-step: 1;
+    reader-enabled: root.enabled;
+    reader-move-to(v) => { root.picked(clamp(round(v), 0, 5)); }
+    own <int> hot: area.under-mouse && root.enabled ? clamp(ceil(area.mouse-x / (root.size + 2px)), 1, 5) : 0;
+    width: 5 * (root.size + 2px);
+    height: root.size + 4px;
+    for i in 5: Image {
+        own <bool> on: root.hot > 0 ? i < root.hot : i < root.value;
+        x: 1px + i * (root.size + 2px);
+        width: root.size;
+        height: root.size;
+        source: Icons.star;
+        recolor: self.on ? Theme.accent : Theme.text.with-opacity(0.2);
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: root.enabled ? Cursor.pointer : Cursor.default;
+        clicked => { root.picked(root.hot == root.value ? 0 : root.hot); }
+    }
+    KeyRing {
+        enabled: root.enabled;
+        steps: true;
+        stepped(by) => { root.picked(clamp(root.value + by, 0, 5)); }
+    }
+}

@@ -4,6 +4,9 @@ The base of the Axiokyn desktop apps, for Linux and Windows: the window, the
 settings, the look and everything an app has before it does anything of its
 own. It comes from Sonkore's interface.
 
+It is all own code, from the pictures to the letters: an app has no crate of
+others in it, on Linux or on Windows. The windows are painted by the processor, OpenGL or Vulkan.
+
     tools/new-app.py Notekyn "Notes that are easy to find again"
 
 makes an app that already works, beside this folder. What it has from the
@@ -16,10 +19,14 @@ first minute:
   Appearance (41 skins, accent, density, eight fonts, icons, sliders,
   background, window) and About; the app adds its own pages, whose rows read
   and store by themselves.
-- **The pieces**: buttons, switches, fields, sliders, lists of any length,
-  tabs, cards, menus, questions, tooltips, messages; 73 icons, line and solid.
+- **The pieces**: buttons, switches, fields, texts of many lines, sliders, lists of any length,
+  tables, tiles, graphs, tabs, cards, menus, questions, tooltips, messages; 76
+  icons, line and solid. All of them answer to the keyboard and tell a screen
+  reader what they are.
 - **The desktop**: one instance, the icon in the panel, notifications, the
-  desktop's file dialog, files dropped on the window, links.
+  desktop's file dialog, files dropped on the window and dragged out of it,
+  links, starting with the session, keys for the whole desktop, the media keys
+  and what plays, folders that change, bars on an edge of the screen.
 - **Languages**: English and Spanish, German, French, Italian and Brazilian
   Portuguese for everything the kit says.
 - **Its packages**: the AppImage, the desktop entry, the icons and the
@@ -32,6 +39,7 @@ first minute:
 | `crates/kit` | The kit: the design (`ui/`), its Rust side (`glue/`) and what needs no window (`src/`) |
 | `crates/kit-build` | What an app's build script calls |
 | `crates/gui`, `crates/gui-build` | The engine that draws, and the compiler of the `.ui` files |
+| `crates/base` | What the engine stands on: letters and fonts, pictures, shapes, D-Bus |
 | `gallery` | The example app |
 | `template` | What a new app starts from |
 | `tools` | Make an app, check it, package it |

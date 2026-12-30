@@ -9,7 +9,8 @@
     tools/licenses.py [APP] --check  fails if licenses/crates.txt is out of date
 
 APP is the app's folder; without it, it is the SDK itself with its gallery.
-Run --write after a change to Cargo.lock.
+Run --write after a change to Cargo.lock. Without crates of others, which is how
+an app starts, there is no file.
 
 The crates are the ones `cargo tree -e normal` gives for the app: what the
 build compiles. Proc-macros run while compiling and leave no code in the
@@ -251,6 +252,11 @@ if __name__ == "__main__":
     if mode not in ("--write", "--check"):
         table(crates, pkgs)
         sys.exit(0)
+    if not crates:
+        # One of before says what is not there any more.
+        if mode == "--write":
+            OUT.unlink(missing_ok=True)
+        sys.exit("licenses/crates.txt: there are no crates of others: run tools/licenses.py --write" if OUT.exists() else 0)
     STANDARD = standard_texts(pkgs)
     text = write(crates, pkgs)
     if mode == "--write":

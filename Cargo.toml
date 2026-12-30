@@ -3,9 +3,9 @@
 # common base (crates/kit), and the gallery, an app that shows all of it.
 [workspace]
 resolver = "3"
-members = ["crates/gui", "crates/gui-build", "crates/kit-build", "crates/kit", "gallery/app", "gallery/ui"]
+members = ["crates/base", "crates/gui", "crates/gui-build", "crates/kit-build", "crates/kit", "gallery/app", "gallery/ui"]
 default-members = ["gallery/app"]
-exclude = ["vendor", "template", "tools"]
+exclude = ["template", "tools"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,8 +21,9 @@ complexity = { level = "allow", priority = -1 }
 
 # What follows only counts in the root of a workspace: every app has a copy of
 # its own (template/Cargo.toml). Change both.
+# 2 and not 3: it is as fast, and takes less (see also .cargo/config.toml).
 [profile.release]
-opt-level = 3
+opt-level = 2
 lto = "fat"
 codegen-units = 1
 # Unwind, not abort: a panic while reading a damaged file is caught there
@@ -42,17 +43,13 @@ incremental = true
 opt-level = 1
 debug = "line-tables-only"
 
-# It draws every frame, and it seldom changes.
+# They draw every frame, and they seldom change.
+[profile.dev.package.axiokyn-base]
+opt-level = 3
+
 [profile.dev.package.axiokyn-gui]
 opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
-
-# zbus ignores the header fields and flags it does not know, as version 6.9
-# does (RUSTSEC-2026-0724): drop it once accesskit_unix and atspi take zbus 6.
-# (The other two in vendor/, parley and softbuffer, are only used by
-# crates/gui, which names them itself.)
-[patch.crates-io]
-zbus = { path = "vendor/zbus" }

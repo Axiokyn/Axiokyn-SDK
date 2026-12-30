@@ -60,8 +60,12 @@ impl Dump {
     }
 }
 
+pub fn dumping() -> bool {
+    DUMP.with(|d| d.borrow().is_some())
+}
+
 /// Every frame goes to the log; one each 100 ms of each window is kept.
-pub fn dump(window: &str, scale: f32, age: usize, all: Rect, pixels: &[Pixel], region: &Region) {
+pub fn dump(window: &str, scale: f32, age: usize, all: Rect, pixels: impl FnOnce() -> Vec<Pixel>, region: &Region) {
     DUMP.with(|d| {
         let mut d = d.borrow_mut();
         let Some(d) = &mut *d else { return };
@@ -73,8 +77,7 @@ pub fn dump(window: &str, scale: f32, age: usize, all: Rect, pixels: &[Pixel], r
         if due && n < 400 {
             d.last.insert(slot.clone(), now);
             name = format!("{n:05}-{slot}-age{age}.pam");
-            let _ =
-                d.out.send(Frame { name: name.clone(), size: [all.width(), all.height()], pixels: pixels.to_vec() });
+            let _ = d.out.send(Frame { name: name.clone(), size: [all.width(), all.height()], pixels: pixels() });
         }
         let log = std::fs::OpenOptions::new().create(true).append(true).open(d.folder.join("frames.log"));
         if let Ok(mut log) = log {
@@ -144,4 +147,10 @@ pub fn count(total: Duration, parts: [Duration; 2], age: usize, painted: &Region
         eprintln!("  last frame's regions: {}", list(painted));
         *s = Stats { since: Some(now), ..Stats::default() };
     });
+}
+
+/// AXIOKYN_EVENTS: everything the desktop says is written to the console.
+pub fn telling() -> bool {
+    static T: OnceLock<bool> = OnceLock::new();
+    *T.get_or_init(|| std::env::var_os("AXIOKYN_EVENTS").is_some_and(|v| !v.is_empty() && v != "0"))
 }

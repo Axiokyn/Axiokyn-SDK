@@ -41,10 +41,16 @@ fn known(variable: &str, fallback: &str) -> PathBuf {
     env::var_os("USERPROFILE").map_or_else(|| PathBuf::from("C:\\"), PathBuf::from).join(fallback)
 }
 
+/// `$XDG_CONFIG_HOME`, where every program has its own.
+#[cfg(not(windows))]
+pub fn config_home() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
+
 /// `$XDG_CONFIG_HOME/<app>/<app>.conf`.
 #[cfg(not(windows))]
 pub fn settings_file() -> PathBuf {
-    xdg("XDG_CONFIG_HOME", ".config").join(app_id()).join(format!("{}.conf", app_id()))
+    config_home().join(app_id()).join(format!("{}.conf", app_id()))
 }
 
 /// `%APPDATA%\<app>\<app>.conf`.
@@ -82,19 +88,7 @@ pub fn cache_dir() -> PathBuf {
     known("LOCALAPPDATA", "AppData\\Local").join("cache").join(app_id())
 }
 
-/// A path as the settings and data files write it: on Windows with '/' and without the "\\?\" prefix canonicalize
-/// adds ("C:/Notes/a.txt"); elsewhere as it is.
-pub fn stored_path(path: &str) -> String {
-    if cfg!(windows) {
-        let path = path
-            .strip_prefix(r"\\?\UNC\")
-            .map(|p| format!(r"\\{p}"))
-            .unwrap_or_else(|| path.strip_prefix(r"\\?\").unwrap_or(path).to_owned());
-        path.replace('\\', "/")
-    } else {
-        path.to_owned()
-    }
-}
+pub use axiokyn_base::url::stored_path;
 
 /// Writes a file in one step: it is the old one or the new one, never half
 /// of it, even if the app or the machine stops meanwhile.
@@ -125,20 +119,6 @@ pub fn within<'a>(folder: &str, path: &'a str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::within;
-
-    #[test]
-    #[cfg(windows)]
-    fn stored_paths_use_slashes() {
-        assert_eq!(super::stored_path(r"\\?\C:\Notes\a.txt"), "C:/Notes/a.txt");
-        assert_eq!(super::stored_path(r"\\?\UNC\nas\notes"), "//nas/notes");
-        assert_eq!(super::stored_path(r"D:\x"), "D:/x");
-    }
-
-    #[test]
-    #[cfg(not(windows))]
-    fn stored_paths_stay_on_unix() {
-        assert_eq!(super::stored_path("/home/a/b\\c.txt"), "/home/a/b\\c.txt");
-    }
 
     #[test]
     fn within_a_folder() {

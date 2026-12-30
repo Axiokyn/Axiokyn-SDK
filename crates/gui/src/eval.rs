@@ -476,7 +476,7 @@ impl<'a> Vm<'a> {
                         _ => path.close(),
                     }
                 }
-                Value::Path(path.build())
+                Value::Path(path.into())
             }
             op::TEXT_TO_PATH => Value::Path(crate::path::Outline::parse(&self.eval().str())),
             op::NAME => {
@@ -633,17 +633,14 @@ impl<'a> Vm<'a> {
                 Value::Bool(parse_number(&s, unit::separator()).is_some())
             }
             func::BLANK => Value::Bool(self.eval().str().is_empty()),
-            func::LETTERS => {
-                use unicode_segmentation::UnicodeSegmentation;
-                n(self.eval().str().graphemes(true).count() as f64)
-            }
+            func::LETTERS => n(axiokyn_base::unicode::graphemes(&self.eval().str()).count() as f64),
             func::WITH_DECIMALS => {
                 let x = self.num();
                 let digits = self.num().max(0.0) as usize;
                 Value::Str(fixed_text(x, digits, unit::separator()))
             }
             func::TIME_NOW => {
-                graph::keep_moving();
+                graph::keep_moving_who_asks();
                 n((graph::tick() / 1_000_000) as f64)
             }
             func::SELECT => {

@@ -165,11 +165,13 @@ pub fn release_modifiers() {
 /// Windows that are only a picture in memory.
 pub mod pictures {
     use super::{Stage, WindowEvent, WindowPlace};
+    use crate::gpu::{self, CardError, Kind, Painting};
     use crate::screen::{PhysicalSize, Screen, WindowSize};
     use crate::window::Window;
     use std::any::Any;
     use std::cell::{Cell, RefCell};
     use std::rc::{Rc, Weak};
+    use std::time::{Duration, Instant};
 
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
     pub enum Keeps {
@@ -194,6 +196,8 @@ pub mod pictures {
         scale: Cell<f32>,
         wanted: Cell<bool>,
         kind: Keeps,
+        /// Who paints it, when it is not the processor.
+        card: RefCell<Option<Painting>>,
     }
 
     /// The place of one of the windows it can show.
@@ -238,7 +242,19 @@ pub mod pictures {
                 scale: Cell::new(1.0),
                 wanted: Cell::new(true),
                 kind,
+                card: RefCell::default(),
             })
+        }
+
+        /// From now on the graphics card paints it. The name of the card.
+        pub fn paint_with(&self, kind: Kind) -> Result<String, CardError> {
+            let card = match kind {
+                Kind::Memory => None,
+                _ => Some(Painting::new(kind, gpu::Desktop::None, gpu::Place::None, [1; 2])?),
+            };
+            let name = card.as_ref().map_or(String::new(), Painting::name);
+            *self.card.borrow_mut() = card;
+            Ok(name)
         }
 
         pub fn window(&self) -> Option<Rc<Window>> {
@@ -280,27 +296,61 @@ pub mod pictures {
             self.wanted.set(true);
         }
 
+        /// Paints all of it this many times: how long this side took for each
+        /// one, and how long it took until they were done.
+        pub fn time(&self, times: u32) -> [Duration; 2] {
+            let Some(w) = self.window() else { return Default::default() };
+            let size = w.pixels();
+            let mut pixels = vec![0; size[0] as usize * size[1] as usize];
+            let mut card = self.card.borrow_mut();
+            let start = Instant::now();
+            for _ in 0..times {
+                w.repaint();
+                let region = w.prepare();
+                match &mut *card {
+                    Some(c) => c.paint(&w, &region).expect("the card"),
+                    None => w.paint(&mut pixels, size[0] as usize, &region),
+                }
+            }
+            let own = start.elapsed();
+            if let Some(c) = &mut *card {
+                let _ = c.read();
+            }
+            [own, start.elapsed()].map(|d| d / times.max(1))
+        }
+
         pub fn draw_if_wanted(&self, f: impl FnOnce(&Renderer)) -> bool {
             let Some(w) = self.window() else { return false };
             if !self.wanted.replace(false) {
                 return false;
             }
-            f(&Renderer(w, self.kind));
+            f(&Renderer(w, self));
             true
         }
     }
 
-    pub struct Renderer(Rc<Window>, Keeps);
+    pub struct Renderer<'a>(Rc<Window>, &'a PictureWindow);
 
-    impl Renderer {
+    impl Renderer<'_> {
         /// Paints the window, whole or what changed.
         pub fn render(&self, out: &mut [PicturePixel], stride: usize) {
-            if self.1 == Keeps::Nothing {
+            let mut card = self.1.card.borrow_mut();
+            let size = self.0.pixels();
+            let empty = card.as_mut().is_some_and(|c| c.resize(size).expect("the card"));
+            if self.1.kind == Keeps::Nothing || empty {
                 self.0.repaint();
             }
             let region = self.0.prepare();
             let mut pixels = vec![0; out.len()];
-            self.0.paint(&mut pixels, stride, &region);
+            match &mut *card {
+                Some(card) => {
+                    card.paint(&self.0, &region).expect("the card");
+                    let all = card.read().expect("the card");
+                    let lines = all.chunks(size[0].max(1) as usize).zip(pixels.chunks_mut(stride));
+                    lines.for_each(|(from, to)| to[..from.len()].copy_from_slice(from));
+                }
+                None => self.0.paint(&mut pixels, stride, &region),
+            }
             for r in region.areas() {
                 for y in r.y0 as usize..r.y1 as usize {
                     let row = y * stride + r.x0 as usize..y * stride + r.x1 as usize;

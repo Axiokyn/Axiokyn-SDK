@@ -3,42 +3,15 @@
 // the fonts, the globals the kit fills from Rust and, when the app exports
 // none by that name, its settings window.
 
-import "../fonts/inter/400.ttf";
-import "../fonts/inter/500.ttf";
-import "../fonts/inter/600.ttf";
-import "../fonts/inter/700.ttf";
-import "../fonts/inter/tnum-400.ttf";
-import "../fonts/inter/tnum-500.ttf";
-import "../fonts/inter/tnum-600.ttf";
-import "../fonts/sora/700.ttf";
-import "../fonts/manrope/400.ttf";
-import "../fonts/manrope/500.ttf";
-import "../fonts/manrope/600.ttf";
-import "../fonts/manrope/700.ttf";
-import "../fonts/plus-jakarta-sans/400.ttf";
-import "../fonts/plus-jakarta-sans/500.ttf";
-import "../fonts/plus-jakarta-sans/600.ttf";
-import "../fonts/plus-jakarta-sans/700.ttf";
-import "../fonts/figtree/400.ttf";
-import "../fonts/figtree/500.ttf";
-import "../fonts/figtree/600.ttf";
-import "../fonts/figtree/700.ttf";
-import "../fonts/outfit/400.ttf";
-import "../fonts/outfit/500.ttf";
-import "../fonts/outfit/600.ttf";
-import "../fonts/outfit/700.ttf";
-import "../fonts/dm-sans/400.ttf";
-import "../fonts/dm-sans/500.ttf";
-import "../fonts/dm-sans/600.ttf";
-import "../fonts/dm-sans/700.ttf";
-import "../fonts/nunito-sans/400.ttf";
-import "../fonts/nunito-sans/500.ttf";
-import "../fonts/nunito-sans/600.ttf";
-import "../fonts/nunito-sans/700.ttf";
-import "../fonts/rubik/400.ttf";
-import "../fonts/rubik/500.ttf";
-import "../fonts/rubik/600.ttf";
-import "../fonts/rubik/700.ttf";
+import "../fonts/inter/inter.ttf";
+import "../fonts/sora/sora.ttf";
+import "../fonts/manrope/manrope.ttf";
+import "../fonts/plus-jakarta-sans/plus-jakarta-sans.ttf";
+import "../fonts/figtree/figtree.ttf";
+import "../fonts/outfit/outfit.ttf";
+import "../fonts/dm-sans/dm-sans.ttf";
+import "../fonts/nunito-sans/nunito-sans.ttf";
+import "../fonts/rubik/rubik.ttf";
 
 import { KitSettings } from "settings.ui";
 
@@ -46,8 +19,11 @@ export { Theme, TextMetrics, Pointer } from "theme.ui";
 export { Icons } from "icons.ui";
 export { Skins, Skin } from "skins.ui";
 export { WindowActions } from "chrome.ui";
-export { Shell, Prefs, Overlay, Menus, MenuEntry, Dialogs, Drops } from "shared.ui";
+export { Shell, Prefs, Overlay, Menus, MenuEntry, Dialogs, Drops, Panes, TableColumn, TableCell, TableRow, GridTile } from "shared.ui";
 export { Opt } from "controls.ui";
+export { PillItem, Shade } from "pickers.ui";
+export { Fact } from "panels.ui";
+export { Curves } from "graph.ui";
 export { Appearance, SkinTile } from "appearance.ui";
 
 export component SettingsWindow is KitSettings { }

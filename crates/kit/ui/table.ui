@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// A table: columns with a title that sort with a click, are as wide as
+// someone wants, go where they are carried and show or not (a right click on
+// the titles). The kit remembers it all under the table's name; the app gives
+// the rows, and sorts them when it is told (`Kit::pane`).
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Panes, TableColumn, TableRow, TableCell } from "shared.ui";
+import { UiText, Badge, KeyRing } from "controls.ui";
+import { ListPane, PaneRow } from "lists.ui";
+
+component TableHeader is Box {
+    given <string> name;
+    given <[TableColumn]> columns;
+    given <length> origin;               // where the first column starts
+    background: Theme.surface;
+    Box {
+        y: root.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+    own <string> sorted-by: Panes.sorted-by(root.name);
+    own <bool> descending: Panes.descending(root.name);
+    // The edge dragged and how wide its column was, or the column carried.
+    own <int> resizing: -1;
+    own <length> before;
+    own <length> pressed-at;
+    own <int> pressed: -1;
+    own <bool> moving;
+    own <length> carried-x;
+    own <length> held-at;
+    Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                Panes.column-menu(root.name, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+    }
+    for c[i] in root.columns: Box {
+        own <bool> sorted: !c.unsorted && root.sorted-by == c.id;
+        reader-role: button;
+        reader-enabled: !c.unsorted;
+        reader-press => { Panes.sort(root.name, c.id); }
+        x: root.origin + c.x;
+        width: c.width;
+        opacity: root.moving && root.pressed == i ? 0.35 : 1;
+        area := Touch {
+            // The pointer, from the titles' left edge.
+            own <length> at: self.window-position.x - root.window-position.x + self.mouse-x;
+            cursor: root.moving ? Cursor.grabbing : c.unsorted ? Cursor.default : Cursor.pointer;
+            mouse(e) => {
+                if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                    root.pressed = i;
+                    root.pressed-at = self.at;
+                } else if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                    if (root.moving) {
+                        Panes.move-column(root.name, i, Panes.column-place(root.name, root.carried-x + root.held-at - root.origin));
+                    } else if (root.pressed == i && self.under-mouse && !c.unsorted) {
+                        Panes.sort(root.name, c.id);
+                    }
+                    root.moving = false;
+                    root.pressed = -1;
+                } else if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                    Panes.column-menu(root.name, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+                } else if (e.kind == MouseKind.cancel) {
+                    root.moving = false;
+                    root.pressed = -1;
+                }
+            }
+            moved => {
+                if (!self.pressed || root.pressed != i) { return; }
+                if (!root.moving && abs(self.at - root.pressed-at) > 8px) {
+                    root.held-at = root.pressed-at - root.origin - c.x;
+                    root.moving = true;
+                }
+                if (root.moving) { root.carried-x = self.at - root.held-at; }
+            }
+        }
+        Box {
+            x: 3px;
+            y: 4px;
+            width: parent.width - 6px;
+            height: root.height - 9px;
+            roundness: Theme.radius-small;
+            background: area.under-mouse && !root.moving && root.resizing < 0 ? (area.pressed ? Theme.surface-hi : Theme.hover) : transparent;
+        }
+        own <length> most: max(0px, c.width - 24px - (self.sorted ? 15px : 0px));
+        own <length> text-w: min(title.wanted-width, self.most);
+        title := UiText {
+            x: c.right ? c.width - 12px - parent.text-w : 12px;
+            y: round((root.height - 1px - self.font-line) / 2px) * 1px;
+            width: parent.text-w;
+            text: c.title;
+            font-size: 11px;
+            font-weight: 500;
+            color: sorted ? Theme.accent : Theme.text-dim;
+            overflow: cut-short;
+        }
+        if sorted: Image {
+            x: c.right ? title.x - 15px : title.x + title.width + 4px;
+            y: floor((root.height - 12px) / 2px) * 1px;
+            width: 11px;
+            height: 11px;
+            source: root.descending ? Icons.chevron-down : Icons.chevron-up;
+            recolor: Theme.accent;
+        }
+        KeyRing {
+            enabled: !c.unsorted;
+            out: -3px;
+            pressed => { Panes.sort(root.name, c.id); }
+        }
+    }
+    // The edges, 6 px on each side: dragged, the width of the column at the
+    // left; a double click gives it its own back. The last one has none.
+    for c[i] in root.columns: Touch {
+        own <bool> lit: self.under-mouse || root.resizing == i;
+        x: root.origin + c.x + c.width - 6px;
+        width: 12px;
+        visible: i < root.columns.length - 1 && !root.moving;
+        enabled: self.visible;
+        cursor: ew-resize;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                root.resizing = i;
+                root.before = c.width;
+                root.pressed-at = self.window-position.x + self.mouse-x;
+            } else if (e.kind != MouseKind.move) {
+                root.resizing = -1;
+            }
+        }
+        moved => {
+            if (self.pressed && root.resizing == i) {
+                Panes.resize-column(root.name, i, max(0px, root.before + self.window-position.x + self.mouse-x - root.pressed-at));
+            }
+        }
+        clicked-twice => { Panes.resize-column(root.name, i, -1px); }
+        Box {
+            x: 6px - (parent.lit ? 1px : 0px);
+            y: parent.lit ? 4px : round(root.height * 0.3 / 1px) * 1px;
+            width: parent.lit ? 2px : 1px;
+            height: root.height - 1px - 2 * self.y;
+            background: parent.lit ? Theme.accent : Theme.border;
+        }
+    }
+    // The column carried, and where it would go.
+    if root.moving && root.pressed >= 0: Box {
+        x: root.carried-x;
+        y: 3px;
+        width: root.columns[root.pressed].width;
+        height: root.height - 7px;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        border-width: 1px;
+        border-color: Theme.accent;
+        opacity: 0.95;
+        UiText {
+            x: 12px;
+            width: parent.width - 24px;
+            text: root.columns[root.pressed].title;
+            font-size: 11px;
+            font-weight: 600;
+            overflow: cut-short;
+        }
+    }
+    if root.moving && root.pressed >= 0: Box {
+        own <int> place: Panes.column-place(root.name, root.carried-x + root.held-at - root.origin);
+        own <int> last: root.columns.length - 1;
+        x: root.origin - 1px + (self.place <= self.last ? root.columns[self.place].x : root.columns[self.last].x + root.columns[self.last].width);
+        y: 2px;
+        width: 2px;
+        height: root.height - 5px;
+        background: Theme.accent;
+    }
+}
+
+component TableLine is PaneRow {
+    given <TableRow> row;
+    given <[TableColumn]> columns;
+    given <length> origin;
+    gap: 0px;
+    for c in root.columns: Box {
+        own <TableCell> cell: root.row.cells[c.at];
+        own <length> icon-w: self.cell.has-icon ? 25px : 0px;
+        own <length> room: max(0px, c.width - 24px - self.icon-w);
+        own <length> block: name.font-line + (self.cell.detail != "" ? 1px + 15px : 0px);
+        own <bool> toned: self.cell.tone.alpha > 0;
+        x: root.origin + c.x;
+        width: c.width;
+        clip: true;
+        if self.cell.has-icon: Image {
+            x: 12px;
+            y: floor((root.height - 17px) / 2px) * 1px;
+            width: 17px;
+            height: 17px;
+            source: parent.cell.icon;
+            recolor: root.row.dimmed ? Theme.text-faint : parent.toned ? parent.cell.tone : root.selected ? Theme.accent : Theme.text-dim;
+        }
+        name := UiText {
+            x: 12px + parent.icon-w;
+            y: floor((root.height - parent.block) / 2px) * 1px;
+            width: parent.room;
+            visible: !parent.cell.badge;
+            text: parent.cell.text;
+            font-family: c.figures ? Theme.tnum-family : Theme.font-family;
+            font-size: c.dim ? 12px : 13px;
+            color: root.row.dimmed ? Theme.text-faint : parent.toned ? parent.cell.tone : c.dim ? Theme.text-dim : Theme.text;
+            align-across: c.right ? right : left;
+            overflow: cut-short;
+        }
+        if self.cell.detail != "": UiText {
+            x: name.x;
+            y: name.y + name.font-line + 1px;
+            width: parent.room;
+            text: parent.cell.detail;
+            font-size: 11px;
+            color: root.row.dimmed ? Theme.text-faint : Theme.text-dim;
+            align-across: c.right ? right : left;
+            overflow: cut-short;
+        }
+        if self.cell.badge && self.cell.text != "": Badge {
+            x: c.right ? c.width - 12px - self.width : 12px + parent.icon-w;
+            text: parent.cell.text;
+            tone: root.row.dimmed ? Theme.text-faint : parent.toned ? parent.cell.tone : Theme.text-dim;
+        }
+    }
+}
+
+//     TablePane {
+//         name: "files";
+//         columns: [
+//             { id: "name", title: App.name-title, width: 260px, fills: true },
+//             { id: "size", title: App.size-title, width: 90px, right: true, figures: true, dim: true },
+//         ];
+//         rows: Files.rows;
+//     }
+export component TablePane is Box {
+    given <string> name;
+    given <[TableColumn]> columns;
+    given <[TableRow]> rows;
+    given <length> row-height: Theme.row-height;
+    given <bool> many: true;
+    given <bool> movable: false;         // its rows, when they are in no order
+    given <string> menu;
+    given <string> ground-menu;
+    given <bool> focus-on-create: false;
+    callback opened(int);
+    public function take-keys() { pane.take-keys(); }
+    shown <length> header-height: Theme.compact ? 28px : 32px;
+    // A row's ground has 6 px at each side, and the last 10 are the bar's.
+    own <length> room: max(0px, root.width - 6px - 12px);
+    own <[TableColumn]> laid-out: Panes.columns(root.name);
+    init => {
+        Panes.declare(root.name, root.columns);
+        Panes.fit(root.name, root.room);
+    }
+    changed columns => { Panes.declare(root.name, root.columns); }
+    changed room => { Panes.fit(root.name, root.room); }
+    TableHeader {
+        width: root.width;
+        height: root.header-height;
+        x: 0px;
+        y: 0px;
+        name: root.name;
+        columns: root.laid-out;
+        origin: 6px;
+    }
+    pane := ListPane {
+        x: 0px;
+        y: root.header-height + 3px;
+        width: root.width;
+        height: max(0px, root.height - self.y);
+        name: root.name;
+        count: root.rows.length;
+        row-height: root.row-height;
+        many: root.many;
+        movable: root.movable;
+        menu: root.menu;
+        ground-menu: root.ground-menu;
+        focus-on-create: root.focus-on-create;
+        opened(i) => { root.opened(i); }
+        for row[i] in root.rows: TableLine {
+            height: root.row-height;
+            pane: root.name;
+            index: i;
+            row: row;
+            columns: root.laid-out;
+            origin: 6px;
+        }
+    }
+}

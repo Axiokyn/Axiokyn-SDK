@@ -477,8 +477,7 @@ impl Window {
     }
 
     fn do_key(self: &Rc<Self>, text: &str, plain: &str, pressed: bool, repeat: bool) -> bool {
-        let nfc = icu_normalizer::ComposingNormalizerBorrowed::new_nfc();
-        let text: SharedText = nfc.normalize(text).as_ref().into();
+        let text: SharedText = axiokyn_base::unicode::nfc(text).as_ref().into();
         let first = text.chars().next().unwrap_or_default();
         let mut keys = KEYS.with(Cell::get);
         if keys.update(first, pressed) {

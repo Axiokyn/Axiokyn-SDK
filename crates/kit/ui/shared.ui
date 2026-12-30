@@ -48,6 +48,22 @@ export global Prefs {
     // A setting changed that needs a restart: its banner's text.
     given <string> restart-text;
     given <bool> has-tray;              // the desktop shows tray icons
+    given <string> painter;             // who paints the windows now
+    given <bool> can-autostart;         // the app offers it (AppInfo::autostart)
+    given <bool> autostart;             // the session starts the app
+    callback set-autostart(bool);
+    // The shortcuts of the whole desktop (`Kit::shortcut`), by their id.
+    given <bool> has-shortcuts;         // there are any here
+    given <bool> shortcuts-outside;     // it is the desktop who asks for the keys
+    given <int> shortcuts-revision;
+    pure callback shortcut-text(string) -> string;   // what it does
+    pure callback shortcut-keys(string) -> string;   // as they are read; "", none
+    pure callback shortcut-wrong(string) -> string;  // why it has not the ones asked for
+    callback set-shortcut(string, string);
+    callback choosing-keys(bool);       // while they are chosen the others do nothing
+    callback choose-outside();
+    // The ones a key typed is; "", no good for a shortcut.
+    pure callback typed-keys(string, bool, bool, bool, bool) -> string;
     callback restore-defaults();
 }
 
@@ -130,6 +146,97 @@ export global Dialogs {
     pure callback valid(string) -> bool;
     callback accepted(string);
     callback cancelled();
+}
+
+// A column of a TablePane, as the app says it.
+export struct TableColumn {
+    id: string,
+    title: string,
+    width: length,          // until someone changes it
+    least: length,          // the least it can have
+    fills: bool,            // it takes the room that is left over
+    right: bool,            // its texts end at the right: numbers
+    figures: bool,          // its figures are all as wide: times, sizes
+    dim: bool,              // what is not the name of the row
+    unsorted: bool,         // a click on its title does not sort
+    hidden: bool,           // not shown until someone asks for it
+    // The kit's: which one it is, and where.
+    at: int,
+    x: length,
+}
+
+export struct TableCell {
+    text: string,
+    detail: string,         // under it, in tall rows
+    icon: image,
+    has-icon: bool,
+    badge: bool,            // drawn as a Badge
+    tone: color,            // of the text or the badge; none: the column's
+}
+
+export struct TableRow {
+    cells: [TableCell],     // in the order of the columns the app says
+    dimmed: bool,           // what is not there any more, what cannot be used
+}
+
+// A picture with its name, in a GridPane.
+export struct GridTile {
+    text: string,
+    detail: string,
+    picture: image,
+    has-picture: bool,
+    icon: image,            // without a picture
+    badge: string,
+}
+
+// The rows picked in each list with a name, and those carried from one to
+// somewhere else (glue/panes.rs).
+export global Panes {
+    // Bumped when others are picked.
+    given <int> revision;
+    pure callback picked(string, int) -> bool;
+    pure callback current(string) -> int;       // the row of the keyboard, -1
+    callback shape(string, int, int, bool);     // how many, how many across, more than one
+    callback entered(string);                   // the keyboard came with Tab
+    // Its row (-1: under the last one), Ctrl, Shift, the right button.
+    callback pressed(string, int, bool, bool, bool);
+    callback let-go(string);
+    callback opened(string, int);
+    // A key, Ctrl, Shift, how many rows are in sight.
+    callback typed(string, string, bool, bool, int) -> bool;
+    // The list whose keyboard row shows its ring.
+    shared <string> ringed;
+    given <bool> by-keys;
+    // The row under the pointer.
+    shared <string> hot-pane;
+    shared <int> hot: -1;
+    // A row to be brought into sight.
+    given <string> asked;
+    given <int> asked-row;
+    given <int> asked-serial;
+    // Rows carried: from where, what is said by the pointer, and the
+    // DropTarget under it.
+    callback carry(string, bool) -> string;
+    // The pointer goes on with them: whether they leave the window as files.
+    callback goes-out(string, bool, length, length) -> bool;
+    shared <string> carrying;
+    shared <string> carry-text;
+    shared <length> carry-x;
+    shared <length> carry-y;
+    shared <string> over;
+    // Let go: from where, before which row (-1: not in it), over what.
+    callback dropped(string, int, string);
+    // The tables.
+    callback declare(string, [TableColumn]);
+    callback fit(string, length);               // the room its columns have
+    pure callback columns(string) -> [TableColumn];
+    pure callback sorted-by(string) -> string;
+    pure callback descending(string) -> bool;
+    callback sort(string, string);
+    callback resize-column(string, int, length);    // below 0: its own again
+    callback move-column(string, int, int);
+    pure callback column-place(string, length) -> int;
+    callback column-menu(string, length, length);
 }
 
 // Files dragged over the window.

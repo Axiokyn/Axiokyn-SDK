@@ -1,0 +1,112 @@
+import {
+    ScrollPage, Card, Row, Line, Button, IconButton, Segmented, Switch, DragOut, EdgeWindow, UiText, Icons, Theme,
+} from "@kit";
+import { Gallery } from "state.ui";
+
+component PlayerButtons is Line {
+    spacing: 2px;
+    IconButton { icon: Icons.previous; tooltip: @say("Gallery" => "Previous"); clicked => { Gallery.player("previous"); } }
+    IconButton {
+        icon: Gallery.playing ? Icons.pause : Icons.play;
+        tooltip: Gallery.playing ? @say("Gallery" => "Pause") : @say("Gallery" => "Play");
+        clicked => { Gallery.player("toggle"); }
+    }
+    IconButton { icon: Icons.next; tooltip: @say("Gallery" => "Next"); clicked => { Gallery.player("next"); } }
+}
+
+// A window on an edge of the screen: lying, or standing at the sides.
+export component PlayerBar is EdgeWindow {
+    own <bool> stands: Gallery.edge == "left" || Gallery.edge == "right";
+    title: @say("Gallery" => "What plays");
+    wanted-width: root.stands ? 176px : 420px;
+    wanted-height: root.stands ? 96px : 48px;
+    UiText {
+        x: 16px;
+        y: root.stands ? 16px : (root.height - self.height) / 2;
+        width: root.width - 32px - (root.stands ? 0px : buttons.width);
+        text: Gallery.song;
+        overflow: cut-short;
+    }
+    buttons := PlayerButtons {
+        x: root.stands ? 10px : root.width - self.width - 8px;
+        y: root.stands ? 48px : (root.height - self.height) / 2;
+        width: self.wanted-width;
+        height: self.wanted-height;
+    }
+}
+
+// What an app has to do with the rest of the desktop.
+export component DesktopPage is ScrollPage {
+    Card {
+        title: @say("Gallery" => "A picture of the disk");
+        subtitle: @say("Gallery" => "It is read again when the file changes, and it can be taken with the mouse to a folder or to another program.");
+        icon: Icons.image;
+        if Gallery.picture-name != "": Across {
+            align: start;
+            DragOut {
+                width: max(1px, Gallery.picture.width * 1px);
+                height: max(1px, Gallery.picture.height * 1px);
+                cursor: Cursor.grab;
+                dragged => { Gallery.example("take-picture"); }
+                Box {
+                    roundness: Theme.radius-small;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Gallery.picture;
+                    }
+                }
+            }
+        }
+        Row {
+            title: Gallery.picture-name != "" ? Gallery.picture-name : @say("Gallery" => "None yet");
+            Button {
+                text: @say("Gallery" => "Open a picture…");
+                has-icon: true;
+                icon: Icons.folder;
+                clicked => { Gallery.example("picture"); }
+            }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "What plays");
+        subtitle: @say("Gallery" => "The desktop shows it in its panel and on the lock screen, and the media keys come here. (Nothing sounds.)");
+        icon: Icons.play;
+        Row {
+            title: Gallery.song;
+            description: Gallery.playing ? @say("Gallery" => "It plays") : @say("Gallery" => "It is paused");
+            PlayerButtons { }
+        }
+    }
+    Card {
+        title: @say("Gallery" => "A bar on an edge of the screen");
+        subtitle: @say("Gallery" => "An EdgeWindow: above the other windows, on every desktop, and with a place of its own if it asks for it.");
+        icon: Icons.monitor;
+        Row {
+            title: @say("Gallery" => "Edge");
+            Segmented {
+                options: [
+                    { text: @say("Gallery" => "Top"), value: "top" },
+                    { text: @say("Gallery" => "Bottom"), value: "bottom" },
+                    { text: @say("Gallery" => "Left"), value: "left" },
+                    { text: @say("Gallery" => "Right"), value: "right" },
+                ];
+                current: Gallery.edge;
+                picked(e) => { Gallery.edge = e; Gallery.example("bar"); }
+            }
+        }
+        Row {
+            title: @say("Gallery" => "All along it");
+            Switch { checked <-> Gallery.edge-along; toggled => { Gallery.example("bar"); } }
+        }
+        Row {
+            title: @say("Gallery" => "The other windows leave it its place");
+            Switch { checked <-> Gallery.edge-reserves; toggled => { Gallery.example("bar"); } }
+        }
+        Row {
+            title: @say("Gallery" => "Show it");
+            Switch { checked <-> Gallery.edge-shown; toggled => { Gallery.example("bar"); } }
+        }
+    }
+}

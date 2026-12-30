@@ -1,6 +1,6 @@
 // The settings window with a page of the app's own.
 
-import { KitSettings, SettingsTabs, Card, SwitchRow, ChoiceRow, ComboRow, SliderRow, NumberRow, TextRow, Icons } from "@kit";
+import { KitSettings, SettingsTabs, Card, SwitchRow, ChoiceRow, ComboRow, SliderRow, NumberRow, TextRow, ShortcutRow, Icons } from "@kit";
 
 export component SettingsWindow is KitSettings {
     tabs: [
@@ -51,5 +51,6 @@ export component SettingsWindow is KitSettings {
             key: "example/name";
             placeholder: @say("Gallery" => "Title");
         }
+        ShortcutRow { key: "new"; }
     }
 }

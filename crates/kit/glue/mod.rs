@@ -21,33 +21,43 @@
 
 mod frame;
 mod menus;
+mod panes;
 mod prefs;
+mod shortcuts;
 mod theme;
 mod tray;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
+use axiokyn_kit::desktop::autostart;
 use axiokyn_kit::desktop::instance::{self, Asked, Claim, Request};
-use axiokyn_kit::{Settings, dropped, file_dialog, i18n, screenshot, startup};
+use axiokyn_kit::desktop::media::Media;
+use axiokyn_kit::{Settings, dropped, file_dialog, i18n, pictures, screenshot, startup};
 use gui::{AnyRows, Handle, Model, RowList, Timer};
 
 use crate::{MainWindow, SettingsWindow};
 pub use axiokyn_gui as gui;
-pub use axiokyn_kit::desktop::{notify, open, tray_menu};
+pub use axiokyn_gui::native::{Edge, Stuck};
+pub use axiokyn_kit::desktop::{media, notify, open, tray_menu};
 pub use axiokyn_kit::file_dialog::Request as FileRequest;
 pub use axiokyn_kit::i18n::{tr, trf};
-pub use axiokyn_kit::{AppInfo, app_icons, panic_guard, paths};
+pub use axiokyn_kit::{AppInfo, app_icons, base, panic_guard, paths};
 use frame::Frame;
 pub use frame::KitWindow;
+pub use axiokyn_kit::picks::reorder;
+pub use axiokyn_kit::watch::{Change, Watch};
 pub use menus::{Item, Menu, Place, Question};
+pub use panes::{PaneOf, rows_made};
 
 /// What [`run`] ends with: `fn main() -> kit::Result`.
 pub type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 type On<A> = Rc<dyn Fn(&Kit, A)>;
+type Went = Box<dyn FnOnce(&Kit, bool)>;
 type Hooks<A> = RefCell<Vec<On<A>>>;
 
 /// The app while it runs. It is cheap to clone; what the app is told of comes
@@ -68,14 +78,22 @@ struct Inner {
     /// The one last pressed: where a question is asked.
     current: Cell<usize>,
     menus: RefCell<HashMap<String, menus::Maker>>,
+    panes: RefCell<panes::All>,
     tray: tray::State,
+    shortcuts: shortcuts::State,
+    media: RefCell<Option<Media>>,
+    media_asked: RefCell<Option<On<media::Command>>>,
     files: RefCell<Option<On<Vec<String>>>>,
+    /// Files of the app are on their way out: who is told how it ends.
+    going: RefCell<Option<Went>>,
     on_setting: Hooks<String>,
     on_page: Hooks<String>,
     on_action: RefCell<HashMap<String, On<()>>>,
     on_quit: RefCell<Vec<Rc<dyn Fn(&Kit) -> bool>>>,
     instance: RefCell<Option<instance::Instance>>,
     restarting: Cell<bool>,
+    /// Who the windows were asked to be painted by when this run started.
+    renderer: gui::Renderer,
     /// A picture is being taken, there is no desktop.
     offscreen: bool,
 }
@@ -105,6 +123,34 @@ pub fn later(f: impl FnOnce(&Kit) + Send + 'static) {
 /// Without an app (it is ending) nothing runs, and what comes back is empty.
 pub fn here<R: Default>(f: impl FnOnce(&Kit) -> R) -> R {
     KIT.with(|k| k.borrow().upgrade()).map_or_else(R::default, |kit| f(&Kit(kit)))
+}
+
+/// Reads a picture of the disk (PNG, JPEG, WebP, GIF or BMP), made smaller to
+/// fit in `most` pixels, and calls `done` with it, or with an empty one when
+/// it is not one. The last asked for comes first, which in a list is what is
+/// in sight.
+pub fn read_picture(
+    path: impl Into<std::path::PathBuf>,
+    most: [u32; 2],
+    done: impl FnOnce(&Kit, gui::Image) + Send + 'static,
+) {
+    pictures::read(path.into(), most, move |pixels| {
+        later(move |kit| done(kit, pixels.map(gui::Image::from_pixels).unwrap_or_default()));
+    });
+}
+
+/// Tells `f` what changes in a folder of the disk (`deep`: also in its own
+/// folders), or in one file, while what comes back lives.
+pub fn watch(
+    path: impl AsRef<std::path::Path>,
+    deep: bool,
+    f: impl Fn(&Kit, Vec<Change>) + Send + Sync + 'static,
+) -> std::io::Result<Watch> {
+    let f = std::sync::Arc::new(f);
+    Watch::new(path.as_ref(), deep, move |changes| {
+        let f = f.clone();
+        later(move |kit| f(kit, changes));
+    })
 }
 
 /// The rows of a list of the design: `global.set_items(kit::rows(items))`.
@@ -143,8 +189,12 @@ pub fn run(info: &'static AppInfo, start: impl FnOnce(&Kit)) -> Result {
     // The language: Settings › General › Interface language, else the system's.
     i18n::load(crate::LANGUAGES, &i18n::language(&settings.text("general/language", "")));
     let offscreen = picture.as_ref().map(|_| screenshot::install());
+    let renderer = startup::renderer(&settings);
     if offscreen.is_none() {
-        gui::OnDesktop::new().with_attributes(|a| startup::window_attributes(a, info)).select()?;
+        gui::OnDesktop::new()
+            .with_attributes(|a| startup::window_attributes(a, info))
+            .with_renderer(Some(renderer))
+            .select()?;
     }
     let window = MainWindow::new()?;
     // The design's own texts (@say): they are there once a window is.
@@ -159,14 +209,20 @@ pub fn run(info: &'static AppInfo, start: impl FnOnce(&Kit)) -> Result {
         frames: RefCell::default(),
         current: Cell::new(0),
         menus: RefCell::default(),
+        panes: RefCell::default(),
         tray: tray::State::default(),
+        shortcuts: shortcuts::State::default(),
+        media: RefCell::default(),
+        media_asked: RefCell::default(),
         files: RefCell::default(),
+        going: RefCell::default(),
         on_setting: RefCell::default(),
         on_page: RefCell::default(),
         on_action: RefCell::default(),
         on_quit: RefCell::default(),
         instance: RefCell::new(only),
         restarting: Cell::new(false),
+        renderer,
         offscreen: offscreen.is_some(),
     }));
     KIT.with(|k| *k.borrow_mut() = Rc::downgrade(&kit.0));
@@ -180,8 +236,16 @@ pub fn run(info: &'static AppInfo, start: impl FnOnce(&Kit)) -> Result {
         return Ok(());
     }
     kit.check_tray();
-    kit.show_window(kit.window())?;
-    dropped::watch_wayland(kit.window().weak());
+    // Started by the session, it stays in the panel, if there is one.
+    let quiet = std::env::args().any(|a| a == autostart::QUIET) && kit.0.tray.is_asking();
+    kit.0.tray.quiet.set(quiet);
+    if !quiet {
+        kit.show_window(kit.window())?;
+    }
+    kit.start_shortcuts();
+    if info.autostart {
+        std::thread::spawn(autostart::follow);
+    }
     if let Some(instance) = kit.0.instance.borrow().as_ref() {
         instance.on_asked(|asked| later(move |kit| kit.asked(asked)));
     }
@@ -191,6 +255,8 @@ pub fn run(info: &'static AppInfo, start: impl FnOnce(&Kit)) -> Result {
     // Until quit() (not when the window hides: it may go to the panel).
     gui::run_loop()?;
     kit.save_now();
+    kit.0.shortcuts.end();
+    drop(kit.0.media.take());
     // The name on D-Bus goes first, or the new one would find this one there.
     drop(kit.0.instance.take());
     if kit.0.restarting.get() {
@@ -299,12 +365,51 @@ impl Kit {
         notify::show(title, text);
     }
 
+    /// The app plays something: the desktop shows what [`Kit::now_playing`]
+    /// says in its controls, and `f` does what they and the keyboard's media
+    /// keys ask for. (Coming to the front, quitting and opening a file are
+    /// done already.)
+    pub fn on_media(&self, f: impl Fn(&Kit, media::Command) + 'static) {
+        use media::Command as C;
+        if self.0.offscreen {
+            return;
+        }
+        *self.0.media_asked.borrow_mut() = Some(Rc::new(f));
+        let media = Media::new(|command| {
+            later(move |kit| match command {
+                C::Raise => kit.raise(),
+                C::Quit => _ = kit.quit(),
+                C::Open(file) => kit.requested(Request::Open(vec![file.to_string_lossy().into_owned()])),
+                other => {
+                    let f = kit.0.media_asked.borrow().clone();
+                    if let Some(f) = f {
+                        f(kit, other);
+                    }
+                }
+            });
+        });
+        *self.0.media.borrow_mut() = Some(media);
+    }
+
+    /// What plays now, or that nothing does and the desktop shows no player.
+    /// To be called when something of it changes, and when it jumps to
+    /// another place; what is the same is not told again.
+    pub fn now_playing(&self, what: Option<media::Playing>) {
+        if let Some(media) = self.0.media.borrow().as_ref() {
+            media.set(what);
+        }
+    }
+
     // --- Files --------------------------------------------------------------------------
 
     /// Asks for files or folders with the desktop's dialog; `done` gets their
     /// paths, or is not called when nothing was chosen.
-    pub fn choose_files(&self, request: FileRequest, done: impl FnOnce(&Kit, Vec<String>) + 'static) {
+    pub fn choose_files(&self, mut request: FileRequest, done: impl FnOnce(&Kit, Vec<String>) + 'static) {
+        use gui::native::DesktopWindow;
         let weak = self.weak();
+        if let Some(over) = self.current_frame().with(|v| v.window.with_desktop_window(|w| w.known_as())).flatten() {
+            request.over = over;
+        }
         file_dialog::ask(request, move |paths| {
             if let (false, Some(kit)) = (paths.is_empty(), weak.upgrade()) {
                 done(&Kit(kit), paths);
@@ -320,9 +425,29 @@ impl Kit {
         *self.0.files.borrow_mut() = Some(Rc::new(f));
     }
 
+    /// Files go with the mouse, to other programs too: a cover, a song. To be
+    /// called while the button is down, by a `DragOut` when it is `dragged`;
+    /// `done` hears whether somebody took them. They are copied: nobody
+    /// moves them from where they are. (Rows of a list: `on_drag_out`.)
+    pub fn drag_files(&self, paths: Vec<PathBuf>, done: impl FnOnce(&Kit, bool) + 'static) {
+        *self.0.going.borrow_mut() = Some(Box::new(done));
+        use gui::native::DesktopWindow;
+        if self.current_frame().with(|v| v.window.with_desktop_window(|w| w.drag_files(&paths))).flatten().is_none() {
+            self.files_went(false);
+        }
+    }
+
+    fn files_went(&self, taken: bool) {
+        let done = self.0.going.borrow_mut().take();
+        if let Some(done) = done {
+            done(self, taken);
+        }
+    }
+
     fn dragged(&self, event: dropped::DropEvent) {
         use dropped::DropEvent as E;
-        if self.0.files.borrow().is_none() {
+        // (Its own, over itself: they are here already.)
+        if self.0.files.borrow().is_none() || self.0.going.borrow().is_some() {
             return;
         }
         self.window().drops().set_shown(matches!(event, E::Hover(_)));
@@ -338,7 +463,7 @@ impl Kit {
 
     /// Another run of the app was asked for something and left it to this one.
     fn asked(&self, asked: Asked) {
-        axiokyn_kit::desktop::raise::raise(self.window(), asked.token);
+        self.front(asked.token);
         self.requested(asked.request);
     }
 
@@ -364,7 +489,19 @@ impl Kit {
 
     /// To the front, also out of the panel.
     pub fn raise(&self) {
-        axiokyn_kit::desktop::raise::raise(self.window(), None);
+        self.front(None);
+    }
+
+    /// With what the desktop gave for it.
+    fn front(&self, token: Option<String>) {
+        if self.window().window().is_visible() {
+            return axiokyn_kit::desktop::raise::raise(self.window(), token);
+        }
+        // It is made again, and comes with the token.
+        gui::native::activate_next_window(token);
+        if let Err(e) = self.show_window(self.window()) {
+            eprintln!("{}: {e}", self.info().binary);
+        }
     }
 
     /// Before the app ends: to save what it has open. It stays when `f` says

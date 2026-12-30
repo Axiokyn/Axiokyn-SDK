@@ -122,6 +122,10 @@ component TitleButton is Box {
     given <string> kind;          // minimize | maximize | close
     given <length> corner: 0px;   // the window's corner, for the close button
     callback clicked();
+    reader-role: button;
+    reader-name: root.kind == "close" ? @say("Kit" => "Close") : root.kind == "minimize" ? @say("Kit" => "Minimize")
+        : WindowActions.maximized ? @say("Kit" => "Restore") : @say("Kit" => "Maximize");
+    reader-press => { root.clicked(); }
     own <string> style: Theme.window-buttons;
     own <bool> danger: kind == "close";
     own <bool> hot: area.under-mouse;

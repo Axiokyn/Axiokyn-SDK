@@ -2,7 +2,7 @@
 //! Gives every name in an expression its meaning, and every expression its
 //! type.
 
-use crate::defs::func;
+use crate::defs::{func, told};
 use crate::design::{Code, Def, Design, Home, Member, Place};
 use crate::ir::{Expr, Id, binary, choice, num};
 use crate::lex::{Pos, Result, Unit, error};
@@ -81,7 +81,7 @@ impl Design {
         for n in 0..self.nodes.len() as Id {
             for (what, (code, _)) in self.node(n).access.clone() {
                 let Some(code) = code else { continue };
-                let e = self.accessible(&what, &code)?;
+                let e = self.accessible(what, &code)?;
                 self.node_mut(n).access.insert(what, (None, e));
             }
         }
@@ -151,25 +151,24 @@ impl Design {
         Ok(Expr::Struct(structure("Motion"), vec![curve, choice(less, num(0.0), time)]))
     }
 
-    /// An accessible value: texts, or the code of an action.
-    fn accessible(&mut self, what: &str, code: &Code) -> Result<Expr> {
-        if what == "Role" {
-            return self.code(code, &[], &Type::Enum(&types::ROLE));
+    /// Something a screen reader is told, or asks for.
+    fn accessible(&mut self, what: u32, code: &Code) -> Result<Expr> {
+        // A list is `list`, even if something inside is called so.
+        if let (0, Kind::Name(n)) = (what, &code.expr.kind) {
+            if let Some(i) = types::ROLE.values.iter().position(|v| v == n) {
+                return Ok(Expr::Enum(&types::ROLE, i as u32));
+            }
         }
-        if what.starts_with("Action") {
-            let args = if what == "ActionSetValue" { vec![Type::String] } else { Vec::new() };
-            let names = code.args.iter().map(|n| name(n));
-            return self.code(code, &names.zip(args).collect::<Vec<_>>(), &Type::Void);
-        }
-        let mut cx = self.cx(code, &[], &Type::String);
-        let want = if what == "Orientation" { Type::Enum(&types::ORIENTATION) } else { Type::Void };
-        let (e, ty) = self.expr(&mut cx, &code.expr, &want)?;
-        Ok(match ty {
-            Type::Bool => crate::ir::choice(e, Expr::Str("true"), Expr::Str("false")),
-            // Its value's name.
-            Type::Enum(_) => Expr::Cast(Box::new(e), Type::String),
-            ty => self.convert(e, &ty, &Type::String, &code.expr.at)?,
-        })
+        let (args, ty) = match told::NAMES[what as usize] {
+            "role" => (vec![], Type::Enum(&types::ROLE)),
+            "name" | "about" | "value" => (vec![], Type::String),
+            "now" | "least" | "most" | "step" => (vec![], Type::Float),
+            "press" => (vec![], Type::Void),
+            "move-to" => (vec![Type::Float], Type::Void),
+            _ => (vec![], Type::Bool),
+        };
+        let names = code.args.iter().map(|n| name(n));
+        self.code(code, &names.zip(args).collect::<Vec<_>>(), &ty)
     }
 
     fn cx(&self, code: &Code, args: &[(Name, Type)], result: &Type) -> Cx {

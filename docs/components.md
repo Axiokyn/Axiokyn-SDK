@@ -24,7 +24,7 @@ them. Nothing of an app's own says a colour or a height of a row by itself.
 | Tones | `accent`, `on-accent` (what is written over it), `accent-soft`, `good`, `warn`, `bad` |
 | Corners | `radius` (cards, 8 px), `radius-small` (controls) |
 | Letters | `font-small` 11, `font-note` 12, `font-body` 13, `font-title` 15, `font-heading` 17 |
-| Fonts | `font-family` is already every text's; `tnum-family` has all its figures as wide, for times and columns |
+| Fonts | `font-family` is already every text's; `tnum-family` is the same with all its figures as wide, for times and columns (DM Sans has none like that) |
 | Heights | `control-height`, `row-height`, `tall-row-height`, `menu-row-height`, `field-height`, `page-margin`: they follow the density |
 | Time | `quick`, for `animate`: nothing when the animations are off |
 
@@ -54,7 +54,7 @@ They are `Text`: `text`, `color`, `font-size`, `font-weight`, `align-across`,
 
 | | |
 |---|---|
-| `nav` | The pages, `[{ id, text, icon, badge, section }]`: `badge` is a count at the right, `section` a band with a title over it |
+| `nav` | The pages, `[{ id, text, icon, badge, section, takes }]`: `badge` is a count at the right, `section` a band with a title over it, `takes` the list whose rows can be let go on it |
 | `nav-menu` | A menu for a right click on one of them, about its id |
 | `heading`, `subheading` | The title over the page (the page's name until it is said) |
 | `searchable`, `search-placeholder`, `search-text <->`, `searched(text)` | The search in the top bar, and Ctrl+F |
@@ -72,8 +72,13 @@ once and `kit.show_window(&window)` each time. It has to be exported from
 **`KitSettings`**: the settings window (`tabs`, `tab <->`); see
 [start.md](start.md#settings).
 
+**`EdgeWindow`**: a bar or a panel on an edge of the screen, over the other
+windows and on every desktop. It says how large it is with `wanted-width` and
+`wanted-height`, and Rust where: [start.md](start.md#a-bar-on-an-edge-of-the-screen).
+
 For a window of another shape: `FramedWindow` (the frame alone: corners,
-outline, edges, menus, tooltips) with `TopBar`, `TitleBar`, `StatusBar`,
+outline, edges, menus, tooltips; `corner` is how round it is, and `resizes:
+false` leaves it as large as it is) with `TopBar`, `TitleBar`, `StatusBar`,
 `Sidebar`, `Brand`, `DragArea`, `WindowButtons`.
 
 ## Pages
@@ -85,8 +90,12 @@ outline, edges, menus, tooltips) with `TopBar`, `TitleBar`, `StatusBar`,
 | `Row` | A name on the left and its control on the right; goes in a `Card` | `title`, `description`, `details` (behind an "i"), `dimmed` |
 | `Line` | Controls side by side, at their own sizes | `spacing` 8 px |
 | `Divider` | A line across; down when its `width` is said | |
-| `ListPane` | A list of any length: only the rows in sight exist | `offset <->` |
-| `ListRow` | A row of it | `text`, `detail` (under it), `note` (at the right), `icon` with `has-icon`, `selected`, `menu` and `about`, `clicked()`, `opened()` (a double click) |
+| `ListPane`, `ListRow` | A list of any length: only the rows in sight exist | [Lists](#lists-tables-and-tiles) |
+| `TablePane` | The same, in columns | [Tables](#a-table) |
+| `GridPane` | Pictures side by side | [Tiles](#tiles) |
+| `Fold` | A title that shows what is under it, or not | `title`, `note` (at its right), `open <->`, `toggled(open)` |
+| `Facts` | Names and what each one is | `facts` `[{ name, value }]`, `names` (how wide they are) |
+| `SidePanel` | A panel at a side of the page: what is known of the thing picked | `title`, `closes`, `closed()` |
 | `EmptyState` | Nothing here yet: what to do, and its buttons | `icon`, `title`, `text` |
 | `ScrollArea` | Anything that scrolls, with its bar | `margin`, `spacing`, `most` (its widest), `offset <->` |
 | `TabStrip` | Tabs | `tabs` `[{ id, text, icon }]`, `current`, `picked(id)` |
@@ -94,27 +103,134 @@ outline, edges, menus, tooltips) with `TopBar`, `TitleBar`, `StatusBar`,
 | `NavButton` | An entry like those of the side panel | `text`, `icon`, `badge`, `current`, `clicked()`, `right-clicked(x, y)` |
 | `Splitter` | The edge between two panels, to drag it | `size <->`, `least`, `most`, `normal`, `changed-size()` |
 
+## Lists, tables and tiles
+
+A `ListPane` with a **`name`** has it all done: its rows are picked with the
+mouse and the keyboard, many of them with Ctrl and Shift; the arrows, Home,
+End, Page Up and Page Down go through it; typing goes to the row that starts
+that way; and rows are carried to another place of it or over something else.
+Each row says whose it is and which one:
+
 ```
 ListPane {
-    for note in App.notes: ListRow {
+    name: "notes";
+    count: App.notes.length;
+    row-height: Theme.tall-row-height;
+    menu: "note";
+    movable: true;
+    for note[i] in App.notes: ListRow {
+        pane: "notes";
+        index: i;
         text: note.title;
         detail: note.changed;
         has-icon: true;
         icon: Icons.file;
-        selected: App.chosen == note.id;
-        menu: "note";
-        about: note.id;
-        clicked => { App.chosen = note.id; }
-        opened => { App.open(note.id); }
     }
 }
 ```
 
+The app hears of it in Rust, by that name, whether the page is open or not:
+
+```rust
+let notes = kit.pane("notes");
+notes.on_open(|kit, row| open(kit, row));             // a double click, Enter
+notes.on_delete(|kit, rows| remove(kit, &rows));      // the Delete key
+notes.on_move(|kit, rows, to| {                       // rows carried in it
+    kit::reorder(&mut all.borrow_mut(), rows, to);
+    fill(kit);
+});
+notes.on_drop(|kit, rows, onto| file(kit, rows, onto)); // …to a DropTarget
+notes.names(|kit, row| title(kit, row));              // for typing, and to carry it
+notes.on_pick(|kit| show(kit, &kit.pane("notes").picked()));
+```
+
+`picked()`, `current()`, `pick(&rows)` and `reveal(row)` ask and tell. When the
+list is filled with other things, `pick(&[])`: only the app knows that they are
+others. A right click picks its row first, so a menu is about `picked()`.
+
+| `ListPane` | |
+|---|---|
+| `name`, `count` | What it is called, and how many rows it has |
+| `row-height` | All of them have the same: `Theme.row-height`, or `tall-row-height` with a `detail` |
+| `many` | More than one can be picked (it is so) |
+| `movable` | Its rows can be carried to another place of it: not while it is sorted or filtered |
+| `menu`, `ground-menu` | What a right click on a row opens, and under the last one |
+| `focus-on-create`, `take-keys()` | The keyboard is there at once, or now |
+| `offset <->` | How far down it is |
+
+| `ListRow` | |
+|---|---|
+| `pane`, `index` | The list with a name it is in, and which one it is |
+| `text`, `detail`, `note` | What it says, under it, and at its right |
+| `icon` with `has-icon` | At its left. What is put inside the row goes at its right |
+| `selected`, `clicked()`, `opened()`, `menu`, `about` | Of one in a list without a name, which does it all by itself |
+
+- **`PaneRow`** is what is under a row (picked, under the pointer, where the
+  keyboard is): a row of the app's own is a `component Mine is PaneRow`.
+- **`DragOut`** is a `Touch` over something that can be taken with the mouse to
+  a folder or to another program: when it is `dragged`, Rust says which files
+  ([start.md](start.md#files-dragged-out)). The rows of a list do it with
+  `on_drag_out`.
+- **`DropTarget`** takes what is carried: `from` (the list's name), `id` (what
+  `on_drop` is told) and `lit`. An entry of the side panel is one with `takes`.
+
+### A table
+
+```
+TablePane {
+    name: "files";
+    columns: [
+        { id: "name", title: @say("App" => "Name"), width: 240px, least: 120px, fills: true },
+        { id: "size", title: @say("App" => "Size"), width: 90px, right: true, figures: true, dim: true },
+    ];
+    rows: App.files;
+}
+```
+
+It is a list with a name, with its columns: a click on a title sorts it, its
+edge makes the column wider (a double click, as it was), it can be carried to
+another place, and a right click says which ones show. The settings keep all of
+it under the table's name. Of a column, `least` is how narrow it can get,
+`fills` takes the room that is left, `hidden` shows it only when it is asked
+for, and `unsorted` has no order.
+
+```rust
+// Called now, with the order it was left with, and at each click.
+kit.pane("files").on_sort("name", |kit, column, down| {
+    let files = sorted(column, down);
+    let count = files.len();
+    // The rows are made as they come into sight.
+    kit.window().global::<App>().set_files(kit::rows_made(count, move |i| {
+        TableRow::new([TableCell::new(&files[i].name), TableCell::new(&files[i].size)])
+    }));
+});
+```
+
+With `""` for the first order, a third click on a title goes back to none. A
+cell has `detail`, `icon`, `badge` and `tone`; a row, `dimmed`. The rest
+(`many`, `movable`, `menu`, `row-height`…) is a list's.
+
+### Tiles
+
+`GridPane { name: "albums"; tiles: App.albums; }`: as many side by side as fit
+(`least` is how narrow one can be). A tile is a `GridTile::new(text, detail)`
+with a `picture` or an `icon`, and a `badge`. The rest is a list's.
+
+## Graphs
+
+| Piece | For | |
+|---|---|---|
+| `Graph` | How something goes: its scale, and what the pointer is over | `values`, `from`, `to`, `scale` (what is written beside it, from the top), `times` (under it), `lines`, `suffix`, `decimals`, `times-by`, `names` (of each value) |
+| `Sparkline` | The line alone, small | `values`, `from`, `to`, `tone` |
+
+One line for each graph: two things go in two graphs, one over the other. The
+app sets the list again each time it changes. With more values than pixels, the
+highest and the lowest of each pixel are the ones seen.
+
 ## Controls
 
-All of them have `enabled` where it makes sense and answer to the keyboard. A
-screen reader is told of the texts and the fields; not yet of what is pressed
-or switched.
+All of them have `enabled` where it makes sense, answer to the keyboard and tell
+a screen reader what they are and how they are.
 
 | Piece | For | |
 |---|---|---|
@@ -124,10 +240,17 @@ or switched.
 | `Switch` | What applies at once | `checked <->`, `toggled(on)` |
 | `CheckBox` | What is chosen with others, or applies later | `text`, `checked <->`, `toggled(on)` |
 | `Segmented` | One of two to four | `options` `[{ text, value }]`, `current`, `picked(value)` |
-| `ComboBox` | One of many | `options`, `current`, `preferred` (its width), `activated(value)` |
+| `ComboBox` | One of many. Open, the arrows go through it and Enter picks | `options`, `current`, `preferred` (its width), `activated(value)` |
 | `Slider` | An amount seen more than read | `value`, `from`, `to`, `step`, `moved(v)`, `released(v)` |
+| `Fader` | The same, upright: from its bottom, or both ways from its `origin` | those of `Slider`, `origin` |
+| `Stepper` | A small number, one at a time | `value`, `from`, `to`, `step`, `decimals`, `suffix`, `edited(v)` |
+| `Pills` | What is shown and what is not | `items` `[{ text, value, icon, has-icon, count, on }]`, `toggled(value, on)` |
+| `Swatches` | One colour of a few | `colours` `[{ tone, value, text }]`, `current`, `picked(value)` |
+| `Rating` | Zero to five stars | `value`, `picked(n)` |
 | `NumberField` | A number | `value`, `from`, `to`, `decimals`, `suffix`, `edited(v)` |
-| `TextField` | A line of text | `text <->`, `placeholder`, `valid`, `focus-on-create`, `edited(text)`, `accepted(text)`, `cancelled()`, `take-keys()` |
+| `TextField` | A line of text | `text <->`, `placeholder`, `name` (for a screen reader: the placeholder until it is said), `valid`, `focus-on-create`, `edited(text)`, `accepted(text)`, `cancelled()`, `take-keys()` |
+| `TextArea` | A text of many lines: it wraps, and scrolls when it does not fit | `text <->`, `placeholder`, `name`, `lines` (how many it shows, 4), `read-only`, `valid`, `font`, `focus-on-create`, `edited(text)`, `accepted(text)` (Ctrl+Enter), `cancelled()`, `take-keys()` |
+| `KeysField` | A shortcut: it is clicked and the keys are pressed. Backspace leaves it without any | `keys`, `name`, `outside` (the desktop asks for them), `picked(keys)`, `choose-outside()` |
 | `SearchField` | A search | `text <->`, `placeholder`, `edited(text)`, `escaped()` |
 | `ProgressBar` | How much is done | `value`, 0 to 1; below 0, nobody knows |
 | `Spinner` | Something is being done | `size`, `tint`, `running` |
@@ -152,6 +275,7 @@ store that setting. Nothing else has to be written for them.
 | `SliderRow` | An amount | `key`, `from`, `to`, `step`, `suffix` |
 | `NumberRow` | A number | `key`, `from`, `to`, `decimals`, `suffix` |
 | `TextRow` | A text | `key`, `placeholder`, `preferred` |
+| `ShortcutRow` | A shortcut for the whole desktop (`kit.shortcut`): its name, its keys and what is wrong with them | `key` (its id) |
 
 Elsewhere in the design, `Prefs.flag("group/name")`, `Prefs.text(…)`,
 `Prefs.number(…)`, and `Prefs.set-flag(…)` and the others to change them.
@@ -192,5 +316,7 @@ It goes together from these and from the language's elements
 - What is under the pointer changes (`Theme.hover`), and what is pressed too;
   with `animate background { duration: Theme.quick; }`.
 - `KeyRing` over it when it is pressed or moved, for the keyboard.
+- `reader-role` and what goes with it, for a screen reader
+  ([gui.md](gui.md#screen-readers)).
 - If another app could use it, it goes in the kit (`crates/kit/ui`, exported in
   `kit.ui`), in the gallery and in this page.

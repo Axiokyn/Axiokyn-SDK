@@ -143,6 +143,18 @@ msgid "Title"
 msgstr "Título"
 
 msgctxt "Gallery"
+msgid "Text of many lines"
+msgstr "Texto de varias líneas"
+
+msgctxt "Gallery"
+msgid "It scrolls when it does not fit."
+msgstr "Se desplaza cuando no entra."
+
+msgctxt "Gallery"
+msgid "Notes"
+msgstr "Notas"
+
+msgctxt "Gallery"
 msgid "Text that is wrong"
 msgstr "Texto con un error"
 
@@ -183,6 +195,90 @@ msgid "Nobody knows for how long"
 msgstr "No se sabe cuánto falta"
 
 msgctxt "Gallery"
+msgid "Previous"
+msgstr "Anterior"
+
+msgctxt "Gallery"
+msgid "Pause"
+msgstr "Pausar"
+
+msgctxt "Gallery"
+msgid "Play"
+msgstr "Reproducir"
+
+msgctxt "Gallery"
+msgid "Next"
+msgstr "Siguiente"
+
+msgctxt "Gallery"
+msgid "What plays"
+msgstr "Lo que suena"
+
+msgctxt "Gallery"
+msgid "A picture of the disk"
+msgstr "Una imagen del disco"
+
+msgctxt "Gallery"
+msgid "It is read again when the file changes, and it can be taken with the mouse to a folder or to another program."
+msgstr "Se vuelve a leer cuando cambia el archivo, y se puede llevar con el mouse a una carpeta o a otro programa."
+
+msgctxt "Gallery"
+msgid "None yet"
+msgstr "Todavía ninguna"
+
+msgctxt "Gallery"
+msgid "Open a picture…"
+msgstr "Abrir una imagen…"
+
+msgctxt "Gallery"
+msgid "The desktop shows it in its panel and on the lock screen, and the media keys come here. (Nothing sounds.)"
+msgstr "El escritorio lo muestra en su panel y en la pantalla de bloqueo, y las teclas multimedia llegan acá. (No suena nada.)"
+
+msgctxt "Gallery"
+msgid "It plays"
+msgstr "Sonando"
+
+msgctxt "Gallery"
+msgid "It is paused"
+msgstr "En pausa"
+
+msgctxt "Gallery"
+msgid "A bar on an edge of the screen"
+msgstr "Una barra en un borde de la pantalla"
+
+msgctxt "Gallery"
+msgid "An EdgeWindow: above the other windows, on every desktop, and with a place of its own if it asks for it."
+msgstr "Una EdgeWindow: sobre las demás ventanas, en todos los escritorios, y con lugar propio si lo pide."
+
+msgctxt "Gallery"
+msgid "Edge"
+msgstr "Borde"
+
+msgctxt "Gallery"
+msgid "Top"
+msgstr "Arriba"
+
+msgctxt "Gallery"
+msgid "Bottom"
+msgstr "Abajo"
+
+msgctxt "Gallery"
+msgid "All along it"
+msgstr "A todo lo largo"
+
+msgctxt "Gallery"
+msgid "The other windows leave it its place"
+msgstr "Las demás ventanas le dejan su lugar"
+
+msgctxt "Gallery"
+msgid "Show it"
+msgstr "Mostrarla"
+
+msgctxt "Gallery"
+msgid "Rows can be carried to another place, here, or to Tables in the side panel"
+msgstr "Las filas se pueden arrastrar a otro lugar, acá, o a Tablas en el panel lateral"
+
+msgctxt "Gallery"
 msgid "Nothing by that name"
 msgstr "Nada con ese nombre"
 
@@ -207,8 +303,24 @@ msgid "Lists"
 msgstr "Listas"
 
 msgctxt "Gallery"
+msgid "Tables"
+msgstr "Tablas"
+
+msgctxt "Gallery"
+msgid "Tiles"
+msgstr "Mosaicos"
+
+msgctxt "Gallery"
+msgid "Graphs and panels"
+msgstr "Gráficos y paneles"
+
+msgctxt "Gallery"
 msgid "Menus and dialogs"
 msgstr "Menús y diálogos"
+
+msgctxt "Gallery"
+msgid "The desktop"
+msgstr "El escritorio"
 
 msgctxt "Gallery"
 msgid "Colours and type"
@@ -287,10 +399,6 @@ msgid "Open the sheet"
 msgstr "Abrir el Sheet"
 
 msgctxt "Gallery"
-msgid "The desktop"
-msgstr "El escritorio"
-
-msgctxt "Gallery"
 msgid "Message"
 msgstr "Mensaje"
 
@@ -339,6 +447,118 @@ msgid "Create"
 msgstr "Crear"
 
 msgctxt "Gallery"
+msgid "Processor"
+msgstr "Procesador"
+
+msgctxt "Gallery"
+msgid "A Graph: one line, its scale, and what the pointer is over."
+msgstr "Un Graph: una línea, su escala y lo que hay bajo el puntero."
+
+msgctxt "Gallery"
+msgid "60 s"
+msgstr "60 s"
+
+msgctxt "Gallery"
+msgid "30 s"
+msgstr "30 s"
+
+msgctxt "Gallery"
+msgid "now"
+msgstr "ahora"
+
+msgctxt "Gallery"
+msgid "The line alone"
+msgstr "La línea sola"
+
+msgctxt "Gallery"
+msgid "How much and which ones"
+msgstr "Cuánto y cuáles"
+
+msgctxt "Gallery"
+msgid "Stepper"
+msgstr "Contador"
+
+msgctxt "Gallery"
+msgid "Rating"
+msgstr "Puntuación"
+
+msgctxt "Gallery"
+msgid "Swatches"
+msgstr "Muestras de color"
+
+msgctxt "Gallery"
+msgid "Violet"
+msgstr "Violeta"
+
+msgctxt "Gallery"
+msgid "Green"
+msgstr "Verde"
+
+msgctxt "Gallery"
+msgid "Amber"
+msgstr "Ámbar"
+
+msgctxt "Gallery"
+msgid "White"
+msgstr "Blanco"
+
+msgctxt "Gallery"
+msgid "Black"
+msgstr "Negro"
+
+msgctxt "Gallery"
+msgid "Faders"
+msgstr "Deslizadores verticales"
+
+msgctxt "Gallery"
+msgid "From the middle, both ways; a double click goes back to it."
+msgstr "Desde el medio, hacia los dos lados; con doble clic vuelve ahí."
+
+msgctxt "Gallery"
+msgid "What opens and closes"
+msgstr "Lo que se abre y se cierra"
+
+msgctxt "Gallery"
+msgid "Details"
+msgstr "Detalles"
+
+msgctxt "Gallery"
+msgid "What a Fold has inside shows while it is open."
+msgstr "Lo que hay dentro de un Fold se ve mientras está abierto."
+
+msgctxt "Gallery"
+msgid "The app keeps `open`, if it is to be kept."
+msgstr "La app guarda `open`, si hay que guardarlo."
+
+msgctxt "Gallery"
+msgid "Advanced"
+msgstr "Avanzado"
+
+msgctxt "Gallery"
+msgid "Properties"
+msgstr "Propiedades"
+
+msgctxt "Gallery"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "Gallery"
+msgid "Kind"
+msgstr "Tipo"
+
+msgctxt "Gallery"
+msgid "Document"
+msgstr "Documento"
+
+msgctxt "Gallery"
+msgid "Size"
+msgstr "Tamaño"
+
+msgctxt "Gallery"
+msgid "Folder"
+msgstr "Carpeta"
+
+msgctxt "Gallery"
 msgid "Example"
 msgstr "Ejemplo"
 
@@ -353,6 +573,14 @@ msgstr "Cada una lee y guarda el ajuste de su clave."
 msgctxt "Gallery"
 msgid "What it is until someone changes it is in AppInfo::defaults."
 msgstr "Lo que vale hasta que alguien lo cambie está en AppInfo::defaults."
+
+msgctxt "Gallery"
+msgid "State"
+msgstr "Estado"
+
+msgctxt "Gallery"
+msgid "Changed"
+msgstr "Modificado"
 
 msgctxt "Gallery"
 msgid "Colours"
@@ -383,10 +611,6 @@ msgid "Theme.tnum-family: figures all as wide, for times and columns of numbers.
 msgstr "Theme.tnum-family: cifras todas del mismo ancho, para horas y columnas de números."
 
 msgctxt "Gallery"
-msgid "{0} opened"
-msgstr "{0} abierto"
-
-msgctxt "Gallery"
 msgid "Small"
 msgstr "Pequeño"
 
@@ -403,10 +627,6 @@ msgid "Paste"
 msgstr "Pegar"
 
 msgctxt "Gallery"
-msgid "Size"
-msgstr "Tamaño"
-
-msgctxt "Gallery"
 msgid "Show the notices"
 msgstr "Mostrar los avisos"
 
@@ -415,12 +635,56 @@ msgid "Open"
 msgstr "Abrir"
 
 msgctxt "Gallery"
+msgid "Opened"
+msgstr "Abierto"
+
+msgctxt "Gallery"
+msgid "Enter"
+msgstr "Intro"
+
+msgctxt "Gallery"
 msgid "Drop them to see their names"
 msgstr "Suéltalos para ver sus nombres"
 
 msgctxt "Gallery"
+msgid "New document"
+msgstr "Documento nuevo"
+
+msgctxt "Gallery"
 msgid "Document {0}"
 msgstr "Documento {0}"
+
+msgctxt "Gallery"
+msgid "{0} rows let go on {1}"
+msgstr "{0} filas soltadas en {1}"
+
+msgctxt "Gallery"
+msgid "Image"
+msgstr "Imagen"
+
+msgctxt "Gallery"
+msgid "{0} days ago"
+msgstr "Hace {0} días"
+
+msgctxt "Gallery"
+msgid "Documents"
+msgstr "Documentos"
+
+msgctxt "Gallery"
+msgid "Images"
+msgstr "Imágenes"
+
+msgctxt "Gallery"
+msgid "Folders"
+msgstr "Carpetas"
+
+msgctxt "Gallery"
+msgid "Song {0}"
+msgstr "Canción {0}"
+
+msgctxt "Gallery"
+msgid "Album {0}"
+msgstr "Álbum {0}"
 
 msgctxt "Gallery"
 msgid "Changed {0} days ago"
@@ -429,6 +693,10 @@ msgstr "Cambió hace {0} días"
 msgctxt "Gallery"
 msgid "{0} documents"
 msgstr "{0} documentos"
+
+msgctxt "Gallery"
+msgid "{0} of {1} picked"
+msgstr "{0} de {1} seleccionados"
 
 msgctxt "Gallery"
 msgid "Nothing to undo"
@@ -455,10 +723,6 @@ msgid "The files"
 msgstr "Los archivos"
 
 msgctxt "Gallery"
-msgid "New document"
-msgstr "Documento nuevo"
-
-msgctxt "Gallery"
 msgid "{0} made"
 msgstr "{0} creado"
 
@@ -473,6 +737,18 @@ msgstr "Libera espacio y vuelve a intentarlo."
 msgctxt "Gallery"
 msgid "Saved"
 msgstr "Guardado"
+
+msgctxt "Gallery"
+msgid "Open a picture"
+msgstr "Abrir una imagen"
+
+msgctxt "Gallery"
+msgid "Somebody took it"
+msgstr "Alguien la recibió"
+
+msgctxt "Gallery"
+msgid "Nobody took it"
+msgstr "Nadie la recibió"
 
 msgctxt "Gallery"
 msgid "The export is done"

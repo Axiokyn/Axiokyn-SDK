@@ -422,6 +422,9 @@ component PickerTile is Box {
     given <length> preview-w;
     given <length> preview-h;
     callback clicked();
+    reader-role: radio;
+    reader-checked: root.selected;
+    reader-press => { root.clicked(); }
     width: 112px;
     height: 86px;
     roundness: Theme.radius-small + 2px;
@@ -466,6 +469,9 @@ component Picker is Down {
     given <string> description;
     given <string> kind;          // the setting: appearance/<kind>
     given <[Opt]> options;
+    reader-role: group;
+    reader-name: root.title;
+    reader-about: root.description;
     own <string> current: Prefs.text("appearance/" + root.kind);
     given <length> preview-w: 84px;
     given <length> preview-h: 48px;
@@ -511,6 +517,9 @@ component Picker is Down {
 component SkinCard is Box {
     given <SkinTile> skin;
     given <bool> selected;
+    reader-role: radio;
+    reader-checked: root.selected;
+    reader-press => { Appearance.pick-skin(root.skin.index); }
     height: 136px;
     roundness: 10px;
     background: Theme.surface-hi;
@@ -590,6 +599,10 @@ component SkinCard is Box {
     }
     // Invert panel colours.
     invert := Box {
+        reader-role: button;
+        reader-name: @say("Kit" => "Invert the panels");
+        reader-checked: root.skin.inverted;
+        reader-press => { Appearance.invert-skin(root.skin.index); }
         x: root.width - 8px - 22px;
         y: 7px + 74px + 6px;
         width: 22px;
@@ -675,6 +688,10 @@ component AccentSwatches is Box {
     height: 24px;
     for c[i] in root.colors: Box {
         own <bool> active: root.chosen == root.choices[i];
+        reader-role: radio;
+        reader-name: root.choices[i];
+        reader-checked: self.active;
+        reader-press => { Prefs.set-text("appearance/accent", root.choices[i]); }
         x: i * 30px;
         width: 24px;
         height: 24px;

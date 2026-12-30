@@ -11,6 +11,8 @@
 extern crate axiokyn_gui as gui;
 
 pub mod app;
+pub mod columns;
+pub mod curve;
 pub mod desktop;
 pub mod dropped;
 pub mod file_dialog;
@@ -18,15 +20,20 @@ pub mod fonts;
 pub mod geometry;
 mod hinted_advances;
 pub mod i18n;
+pub mod keys;
 pub mod look;
 pub mod metrics;
 pub mod paint;
 pub mod panic_guard;
 pub mod paths;
+pub mod picks;
+pub mod pictures;
 pub mod screenshot;
 pub mod settings;
 pub mod startup;
+pub mod watch;
 pub mod window_drag;
 
 pub use app::AppInfo;
+pub use axiokyn_base as base;
 pub use settings::Settings;

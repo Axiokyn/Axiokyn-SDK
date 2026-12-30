@@ -5,18 +5,25 @@ import { AppWindow, Shell, Icons } from "@kit";
 import { Gallery, Document } from "state.ui";
 import { ControlsPage } from "controls.ui";
 import { ListsPage } from "lists.ui";
+import { TablesPage, TilesPage } from "tables.ui";
 import { MenusPage } from "menus.ui";
+import { MorePage } from "more.ui";
+import { DesktopPage, PlayerBar } from "desktop.ui";
 import { TypePage } from "type.ui";
 import { IconsPage } from "icons.ui";
 import { SettingsWindow } from "settings.ui";
 
-export { Gallery, Document, SettingsWindow }
+export { Gallery, Document, SettingsWindow, PlayerBar }
 
 export component MainWindow is AppWindow {
     nav: [
         { id: "controls", text: @say("Gallery" => "Controls"), icon: Icons.sliders, section: @say("Gallery" => "Pieces") },
         { id: "lists", text: @say("Gallery" => "Lists"), icon: Icons.list, badge: Gallery.items.length },
+        { id: "tables", text: @say("Gallery" => "Tables"), icon: Icons.sort, takes: "documents" },
+        { id: "tiles", text: @say("Gallery" => "Tiles"), icon: Icons.grid },
+        { id: "more", text: @say("Gallery" => "Graphs and panels"), icon: Icons.chart },
         { id: "menus", text: @say("Gallery" => "Menus and dialogs"), icon: Icons.menu },
+        { id: "desktop", text: @say("Gallery" => "The desktop"), icon: Icons.monitor },
         { id: "type", text: @say("Gallery" => "Colours and type"), icon: Icons.palette, section: @say("Gallery" => "Style") },
         { id: "icons", text: @say("Gallery" => "Icons"), icon: Icons.star },
     ];
@@ -41,7 +48,11 @@ export component MainWindow is AppWindow {
 
     if Shell.page == "controls": ControlsPage { }
     if Shell.page == "lists": ListsPage { }
+    if Shell.page == "tables": TablesPage { }
+    if Shell.page == "tiles": TilesPage { }
+    if Shell.page == "more": MorePage { }
     if Shell.page == "menus": MenusPage { }
+    if Shell.page == "desktop": DesktopPage { }
     if Shell.page == "type": TypePage { }
     if Shell.page == "icons": IconsPage { }
 }

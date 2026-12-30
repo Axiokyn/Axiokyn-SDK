@@ -4,7 +4,7 @@
 
 import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
-import { Menus } from "shared.ui";
+import { Menus, Panes, GridTile } from "shared.ui";
 import { UiText, Label, LongList, OverlayScrollBar, ScrollArea } from "controls.ui";
 
 // A page of cards, one under another, no wider than what reads well.
@@ -16,12 +16,177 @@ export component ScrollPage is ScrollArea {
 
 // A list of any length, only the rows in sight made, with its bar:
 //     ListPane { for item in App.items: ListRow { text: item.name; } }
+// With a `name`, its rows are picked with the mouse and the keyboard, opened
+// with a double click or Enter, and carried to another place; Rust hears of
+// it in `Kit::pane`. All of them are `row-height` high then, and each says
+// whose it is and which one:
+//     ListPane {
+//         name: "songs";
+//         count: App.songs.length;
+//         for song[i] in App.songs: ListRow { pane: "songs"; index: i; text: song.name; }
+//     }
 export component ListPane is Box {
+    given <string> name;
+    given <int> count;
+    given <length> row-height: Theme.row-height;
+    given <int> across: 1;               // tiles side by side
+    given <length> tile-width: 1px;      // how wide, with more than one
+    given <bool> many: true;             // more than one can be picked
+    given <bool> movable: false;         // its rows are carried to another place of it
+    given <string> menu;                 // the menu of a right click: about what is picked
+    given <string> ground-menu;          // the one under the last row
+    given <bool> focus-on-create: false;
+    callback opened(int);
     shared <length> offset <-> list.content-y;
-    list := LongList {
-        width: root.width;
-        height: root.height;
-        @inside
+    public function take-keys() { keys.focus(); }
+    own <bool> named: root.name != "";
+    own <length> range: max(0px, list.content-height - list.height);
+    pure function row-at(x: length, y: length) -> int {
+        let line = floor((y - list.content-y) / root.row-height);
+        let column = root.across > 1 ? floor(x / root.tile-width) : 0;
+        let row = line * root.across + column;
+        return x < 0px || line < 0 || column >= root.across || row >= root.count ? -1 : row;
+    }
+    function reveal(row: int) {
+        let top = floor(row / root.across) * root.row-height;
+        if (top < -list.content-y) {
+            list.content-y = -top;
+        } else if (top + root.row-height > list.height - list.content-y) {
+            list.content-y = -min(root.range, top + root.row-height - list.height);
+        }
+    }
+    function shape() {
+        if (root.named) { Panes.shape(root.name, root.count, root.across, root.many); }
+    }
+    init => {
+        root.shape();
+        if (root.focus-on-create) { keys.focus(); }
+    }
+    changed name => { root.shape(); }
+    changed count => { root.shape(); }
+    changed across => { root.shape(); }
+    own <int> asked: Panes.asked-serial;
+    changed asked => { if (root.named && Panes.asked == root.name) { root.reveal(Panes.asked-row); } }
+    own <bool> ringed: keys.has-keys && Panes.by-keys;
+    changed ringed => {
+        if (root.ringed) { Panes.ringed = root.name; } else if (Panes.ringed == root.name) { Panes.ringed = ""; }
+    }
+    // The row the pointer is over.
+    own <int> hot: area.under-mouse && !root.carrying ? root.row-at(area.mouse-x, area.mouse-y) : -1;
+    changed hot => {
+        if (root.hot >= 0) {
+            Panes.hot-pane = root.name;
+            Panes.hot = root.hot;
+        } else if (Panes.hot-pane == root.name) {
+            Panes.hot = -1;
+        }
+    }
+    // Rows of this one are carried, and where they would go: between rows, or
+    // between tiles.
+    own <bool> carrying: root.named && Panes.carrying == root.name;
+    own <length> carry-x: Panes.carry-x - area.window-position.x;
+    own <length> carry-y: Panes.carry-y - area.window-position.y;
+    own <bool> inside: root.carry-x >= 0px && root.carry-x < root.width && root.carry-y > -root.row-height && root.carry-y < root.height + root.row-height;
+    own <int> place: !(root.carrying && root.movable && root.inside && Panes.over == "") ? -1
+        : root.across == 1 ? clamp(round((root.carry-y - list.content-y) / root.row-height), 0, root.count)
+        : clamp(floor((root.carry-y - list.content-y) / root.row-height) * root.across + clamp(round(root.carry-x / root.tile-width), 0, root.across), 0, root.count);
+    // Near an edge, the list goes on that way.
+    own <length> edge: min(40px, root.height / 4);
+    Timer {
+        interval: 16ms;
+        running: root.carrying && root.inside && (root.carry-y < root.edge || root.carry-y > root.height - root.edge);
+        triggered => {
+            let past = root.carry-y < root.edge ? root.carry-y - root.edge : root.carry-y - root.height + root.edge;
+            list.content-y = -clamp(-list.content-y + clamp(past * 0.4, -16px, 16px), 0px, root.range);
+        }
+    }
+    keys := Keys {
+        // Tab brought the keyboard, not a press.
+        own <bool> pressed;
+        enabled: root.named;
+        tab-focuses: root.named && root.count > 0;
+        click-focuses: false;
+        changed has-keys => {
+            if (self.has-keys && !self.pressed) { Panes.entered(root.name); }
+            self.pressed = false;
+        }
+        key-typed(e) => {
+            if (!root.named || e.modifiers.alt || e.modifiers.meta) { return reject; }
+            if (e.text == Key.Escape && root.carrying) {
+                Panes.carrying = "";
+                return accept;
+            }
+            let at = Panes.current(root.name);
+            if (e.text == Key.Return && !e.modifiers.control && !e.modifiers.shift && at >= 0) {
+                Panes.opened(root.name, at);
+                root.opened(at);
+                return accept;
+            }
+            Panes.typed(root.name, e.text, e.modifiers.control, e.modifiers.shift, max(1, floor(root.height / root.row-height)) * root.across) ? accept : reject
+        }
+        area := Touch {
+            own <int> row: -1;
+            enabled: root.named;
+            cursor: root.carrying ? Cursor.grabbing : Cursor.default;
+            mouse(e) => {
+                if (e.kind == MouseKind.down && (e.button == MouseButton.left || e.button == MouseButton.right)) {
+                    self.row = root.row-at(self.mouse-x, self.mouse-y);
+                    if (!keys.has-keys) {
+                        keys.pressed = true;
+                        keys.focus();
+                    }
+                    Panes.pressed(root.name, self.row, e.modifiers.control, e.modifiers.shift, e.button == MouseButton.right);
+                } else if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                    if (root.carrying) {
+                        Panes.dropped(root.name, root.place, Panes.over);
+                        Panes.carrying = "";
+                    } else {
+                        Panes.let-go(root.name);
+                    }
+                } else if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                    let menu = self.row >= 0 ? root.menu : root.ground-menu;
+                    if (menu != "") {
+                        Menus.at-pointer(menu, self.row, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+                    }
+                } else if (e.kind == MouseKind.cancel && root.carrying) {
+                    Panes.carrying = "";
+                }
+            }
+            moved => {
+                if (!self.pressed || self.row < 0) { return; }
+                if (!root.carrying && max(abs(self.mouse-x - self.pressed-x), abs(self.mouse-y - self.pressed-y)) > 8px) {
+                    Panes.carry-text = Panes.carry(root.name, root.movable);
+                    if (Panes.carry-text != "") { Panes.carrying = root.name; }
+                }
+                if (Panes.carrying == root.name) {
+                    Panes.carry-x = self.window-position.x + self.mouse-x;
+                    Panes.carry-y = self.window-position.y + self.mouse-y;
+                    if (Panes.goes-out(root.name, root.movable, Panes.carry-x, Panes.carry-y)) { Panes.carrying = ""; }
+                }
+            }
+            clicked-twice => {
+                if (self.row >= 0) {
+                    Panes.opened(root.name, self.row);
+                    root.opened(self.row);
+                }
+            }
+            list := LongList {
+                width: root.width;
+                height: root.height;
+                @inside
+            }
+        }
+    }
+    // Where what is carried would go.
+    if root.place >= 0: Box {
+        own <int> line: root.across == 1 ? root.place : floor(max(0, root.place - 1) / root.across);
+        own <int> column: root.across == 1 ? 0 : root.place - self.line * root.across;
+        x: root.across == 1 ? 6px : self.column * root.tile-width - 1px;
+        y: clamp(list.content-y + self.line * root.row-height - (root.across == 1 ? 1px : 0px), 0px, root.height - 2px);
+        width: root.across == 1 ? root.width - 12px : 2px;
+        height: root.across == 1 ? 2px : min(root.row-height, root.height - self.y);
+        roundness: 1px;
+        background: Theme.accent;
     }
     OverlayScrollBar {
         x: root.width - 10px;
@@ -29,35 +194,64 @@ export component ListPane is Box {
         height: root.height;
         position: -list.content-y;
         page: list.height;
-        range: max(0px, list.content-height - list.height);
+        range: root.range;
         visible: list.content-height > list.height;
-        scroll-to(y) => { list.content-y = -clamp(y, 0px, max(0px, list.content-height - list.height)); }
+        scroll-to(y) => { list.content-y = -clamp(y, 0px, root.range); }
     }
 }
 
+// What is under a row of a list with a name: picked, under the pointer, and
+// where the keyboard is. Any row of an app's own can be one, with what it
+// shows inside.
+export component PaneRow is Box {
+    given <string> pane;                 // the ListPane's name
+    given <int> index: -1;               // which of its rows it is
+    given <bool> selected: root.pane != "" && Panes.picked(root.pane, root.index);
+    given <bool> hot: root.pane != "" && Panes.hot-pane == root.pane && Panes.hot == root.index;
+    given <length> corner: Theme.radius-small;
+    given <length> side: 6px;            // the room at its left and its right
+    given <length> gap: 1px;             // and over and under it
+    // As a click on it.
+    public function pick() {
+        Panes.pressed(root.pane, root.index, false, false, false);
+        Panes.let-go(root.pane);
+    }
+    reader-role: row;
+    reader-selected: root.selected;
+    reader-current: root.pane != "" && Panes.current(root.pane) == root.index;
+    reader-press => { if (root.pane != "") { root.pick(); } }
+    opacity: root.selected && Panes.carrying != "" && Panes.carrying == root.pane ? 0.5 : 1;
+    Box {
+        x: root.side;
+        y: root.gap;
+        width: root.width - 2 * root.side;
+        height: root.height - 2 * root.gap;
+        roundness: root.corner;
+        background: root.selected ? Theme.accent-soft : root.hot ? Theme.hover : transparent;
+        border-width: 2px;
+        border-color: root.pane != "" && Panes.ringed == root.pane && Panes.current(root.pane) == root.index ? Theme.accent : transparent;
+    }
+    @inside
+}
+
 // A row: an icon, a text, what explains it under it (it makes the row
-// taller) and something at the right.
-export component ListRow is Box {
+// taller) and something at the right. In a list without a name, it says
+// itself that it was pressed.
+export component ListRow is PaneRow {
     given <string> text;
     given <string> detail;
     given <string> note;
     given <image> icon;
     given <bool> has-icon: false;
-    given <bool> selected: false;
     given <string> menu;                 // the menu a right click opens
     given <string> about;                // what that menu is told
     callback clicked();
     callback opened();                   // a double click
+    reader-press => { if (root.pane != "") { root.pick(); } else { root.clicked(); } }
     height: root.detail != "" ? Theme.tall-row-height : Theme.row-height;
-    Box {
-        x: 6px;
-        y: 1px;
-        width: root.width - 12px;
-        height: root.height - 2px;
-        roundness: Theme.radius-small;
-        background: root.selected ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
-    }
+    hot: area.under-mouse || (root.pane != "" && Panes.hot-pane == root.pane && Panes.hot == root.index);
     area := Touch {
+        enabled: root.pane == "";
         clicked => { root.clicked(); }
         clicked-twice => { root.opened(); }
         mouse(e) => {
@@ -110,6 +304,154 @@ export component ListRow is Box {
         height: root.height;
         spacing: 4px;
         @inside
+    }
+}
+
+// Rows carried from the list `from` can be let go here: it lights up under
+// them, and Rust hears its `id` (`Pane::on_drop`). It goes over or around
+// what it is.
+export component DropTarget is Box {
+    given <string> from;
+    given <string> id;
+    given <length> corner: Theme.radius-small;
+    shown <bool> lit: root.from != "" && Panes.carrying == root.from
+        && Panes.carry-x >= self.window-position.x && Panes.carry-x < self.window-position.x + self.width
+        && Panes.carry-y >= self.window-position.y && Panes.carry-y < self.window-position.y + self.height;
+    changed lit => {
+        if (root.lit) { Panes.over = root.id; } else if (Panes.over == root.id) { Panes.over = ""; }
+    }
+    @inside
+    if root.lit: Box {
+        roundness: root.corner;
+        background: Theme.accent-soft;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+// What is inside can be taken to another program with the mouse: when it is
+// `dragged`, the app says which files go (`Kit::drag_files`).
+export component DragOut is Touch {
+    callback dragged();
+    own <bool> gone;
+    mouse(e) => { if (e.kind == MouseKind.down) { root.gone = false; } }
+    moved => {
+        if (root.pressed && !root.gone && max(abs(root.mouse-x - root.pressed-x), abs(root.mouse-y - root.pressed-y)) > 8px) {
+            root.gone = true;
+            root.dragged();
+        }
+    }
+}
+
+// --- Tiles ------------------------------------------------------------------------
+
+// A picture (or an icon in its place) with its name under it.
+export component Tile is PaneRow {
+    given <GridTile> tile;
+    corner: Theme.radius;
+    side: 4px;
+    gap: 4px;
+    own <length> edge: 12px;
+    own <length> side-length: root.width - 2 * root.edge;
+    Box {
+        x: root.edge;
+        y: root.edge;
+        width: root.side-length;
+        height: root.side-length;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        clip: true;
+        if root.tile.has-picture: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.tile.picture;
+            fitting: Fit.cover;
+        }
+        if !root.tile.has-picture: Image {
+            width: round(parent.width / 3px) * 1px;
+            height: self.width;
+            source: root.tile.icon;
+            recolor: Theme.text-faint;
+        }
+        if root.tile.badge != "": Box {
+            x: parent.width - self.width - 6px;
+            y: 6px;
+            width: count.wanted-width + 12px;
+            height: 18px;
+            roundness: 9px;
+            background: Theme.surface;
+            count := UiText {
+                text: root.tile.badge;
+                font-family: Theme.tnum-family;
+                font-size: 11px;
+                font-weight: 500;
+            }
+        }
+    }
+    name := UiText {
+        x: root.edge;
+        y: root.edge + root.side-length + 8px;
+        width: root.side-length;
+        text: root.tile.text;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: cut-short;
+    }
+    UiText {
+        x: root.edge;
+        y: name.y + name.font-line + 2px;
+        width: root.side-length;
+        text: root.tile.detail;
+        font-size: 12px;
+        color: Theme.text-dim;
+        overflow: cut-short;
+    }
+}
+
+// Tiles side by side, as many as fit, any number of them. Like a ListPane
+// with a name.
+export component GridPane is Box {
+    given <string> name;
+    given <[GridTile]> tiles;
+    given <length> least: Theme.compact ? 140px : 176px;  // the least a tile is wide
+    given <bool> many: true;
+    given <bool> movable: false;
+    given <string> menu;
+    given <string> ground-menu;
+    given <bool> focus-on-create: false;
+    callback opened(int);
+    shared <length> offset <-> pane.offset;
+    public function take-keys() { pane.take-keys(); }
+    shown <int> across: max(1, floor((root.width - 10px) / root.least));
+    shown <length> tile-width: floor((root.width - 10px) / root.across / 1px) * 1px;
+    shown <length> tile-height: self.tile-width + 42px;
+    pane := ListPane {
+        width: root.width;
+        height: root.height;
+        name: root.name;
+        count: root.tiles.length;
+        row-height: root.tile-height;
+        across: root.across;
+        tile-width: root.tile-width;
+        many: root.many;
+        movable: root.movable;
+        menu: root.menu;
+        ground-menu: root.ground-menu;
+        focus-on-create: root.focus-on-create;
+        opened(i) => { root.opened(i); }
+        for line in ceil(root.tiles.length / root.across): Box {
+            height: root.tile-height;
+            for column in root.across: Box {
+                own <int> index: line * root.across + column;
+                x: column * root.tile-width;
+                width: root.tile-width;
+                if self.index < root.tiles.length: Tile {
+                    pane: root.name;
+                    index: parent.index;
+                    tile: root.tiles[parent.index];
+                }
+            }
+        }
     }
 }
 

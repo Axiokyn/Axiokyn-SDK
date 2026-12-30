@@ -1,40 +1,33 @@
 //! What only Windows needs.
 
 use crate::{input, pointer};
+use axiokyn_base::win::P;
 use std::time::Duration;
-use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Gdi::GetUpdateRect;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCaretBlinkTime, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
-};
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+#[link(name = "user32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn GetDoubleClickTime() -> u32;
+    fn GetCaretBlinkTime() -> u32;
+    fn SystemParametersInfoW(what: u32, word: u32, to: P, tell: u32) -> i32;
+}
 
 /// The double click, the caret, and whether things move. Nobody says when
 /// they change: they are read again when a window gets the keyboard.
 pub fn read_settings() {
-    // SAFETY: they only read numbers of the system.
-    let (click, blink) = unsafe { (GetDoubleClickTime(), GetCaretBlinkTime()) };
+    const DOES_NOT_BLINK: u32 = u32::MAX;
+    const THINGS_MOVE: u32 = 0x1042;
+    let mut moves = 1i32;
+    // SAFETY: they only read numbers of the system, and the last one writes
+    // one of 32 bits there.
+    let (click, blink, read) = unsafe {
+        let read = SystemParametersInfoW(THINGS_MOVE, 0, (&raw mut moves).cast(), 0);
+        (GetDoubleClickTime(), GetCaretBlinkTime(), read != 0)
+    };
     pointer::set_click_time(Duration::from_millis(click as u64));
-    input::set_blinking(blink != u32::MAX);
-    if blink != 0 && blink != u32::MAX {
+    input::set_blinking(blink != DOES_NOT_BLINK);
+    if blink != 0 && blink != DOES_NOT_BLINK {
         input::set_blink_time(Duration::from_millis(blink as u64));
     }
-    let mut moves = windows::core::BOOL::from(true);
-    // SAFETY: it writes a BOOL there.
-    let read = unsafe {
-        let to = std::ptr::from_mut(&mut moves).cast();
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(to), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))
-    };
-    let still = read.is_ok() && !moves.as_bool();
+    let still = read && moves == 0;
     crate::api::windows().iter().for_each(|w| w.set_reduced_motion(still));
-}
-
-/// The system dropped part of what the window showed, which the age of the
-/// buffers does not tell.
-pub fn was_uncovered(w: &winit::window::Window) -> bool {
-    let Ok(RawWindowHandle::Win32(h)) = w.window_handle().map(|h| h.as_raw()) else { return false };
-    let mut r = RECT::default();
-    // SAFETY: the window is alive, and it writes a RECT there.
-    unsafe { GetUpdateRect(HWND(h.hwnd.get() as *mut _), Some(&mut r), false) }.as_bool()
 }

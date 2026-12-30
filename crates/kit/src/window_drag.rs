@@ -1,80 +1,115 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Moving and resizing the frameless windows through the compositor.
-//!
-//! Once winit hands the drag to the compositor, the button's release goes
-//! to the compositor, not to the window: the engine would keep the pressed
-//! Touch grabbing the pointer and no other click would get through. A
-//! release (outside, so nothing is clicked) is given to the engine right after.
-//! The double click on a title bar is told here for the same reason.
+//! Moving and resizing the frameless windows through the desktop, which has
+//! the mouse from the press on: the engine lets go of it (`MouseTaken`), and
+//! the double click on a title bar is told here for the same reason.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use gui::native::{DesktopWindow, winit};
+use crate::dropped::DropEvent;
+use gui::Handle;
+use gui::native::{DesktopWindow, Edge, Event, Finger};
 use gui::platform::{MouseButton, WindowEvent};
-use gui::{Handle, LogicalPosition};
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
-thread_local! {
-    static LAST_PRESS: Cell<Option<Instant>> = const { Cell::new(None) };
+/// So far (logical) from where it was pressed, it is a drag and no click.
+const DRAG: f32 = 4.0;
+
+/// The title bar that was pressed. There is one mouse.
+#[derive(Clone, Copy, Default)]
+struct Press {
+    /// Since when, for the double click. None once the window was dragged:
+    /// taking it a bit at a time is no double click.
+    last: Option<Instant>,
+    /// Where the mouse went down.
+    at: (f32, f32),
+    /// It is still down, and the window has not been given to the desktop.
+    held: bool,
 }
 
-/// Lets go of what the engine thinks is still pressed (on the next turn of the
-/// event loop, once the press has been handled).
+impl Press {
+    /// Whether it is the second one of a double click.
+    fn down(&mut self, now: Instant) -> bool {
+        let double = self.last.take().is_some_and(|t| now.duration_since(t) < DOUBLE_CLICK);
+        self.held = !double;
+        if !double {
+            self.last = Some(now);
+        }
+        double
+    }
+
+    /// Whether it goes far enough to take the window along (once).
+    fn moved(&mut self, to: (f32, f32)) -> bool {
+        let drags = self.held && (to.0 - self.at.0).hypot(to.1 - self.at.1) >= DRAG;
+        if drags {
+            (self.held, self.last) = (false, None);
+        }
+        drags
+    }
+}
+
+thread_local! {
+    static PRESS: Cell<Press> = const { Cell::new(Press { last: None, at: (0.0, 0.0), held: false }) };
+}
+
+fn press<R>(f: impl FnOnce(&mut Press) -> R) -> R {
+    PRESS.with(|cell| {
+        let mut p = cell.get();
+        let r = f(&mut p);
+        cell.set(p);
+        r
+    })
+}
+
+/// A press on a title bar: the window goes with the pointer once it moves
+/// ([`follow`] sees it). True when it is the second press of a double click
+/// (the caller maximizes instead).
+///
+/// Not from the press on: the desktop has the window by then, and a click, or
+/// a hand that rests on it, is a move to it (KWin snaps, and maximizes).
+pub fn start_move<C: Handle + 'static>(component: &C) -> bool {
+    let double = press(|p| p.down(Instant::now()));
+    if double {
+        release_later(component);
+    }
+    double
+}
+
+/// Lets go of what is still pressed, outside, so that nothing is clicked (on
+/// the next turn of the event loop, once the press has been handled).
 fn release_later<C: Handle + 'static>(component: &C) {
     let weak = component.weak();
     gui::Timer::once(Duration::ZERO, move || {
         if let Some(c) = weak.upgrade() {
-            let outside = LogicalPosition::new(-1.0, -1.0);
+            let outside = gui::LogicalPosition::new(-1.0, -1.0);
             c.window().tell_event(WindowEvent::MouseReleased { position: outside, button: MouseButton::Left });
             c.window().tell_event(WindowEvent::MouseLeft);
         }
     });
 }
 
-/// A press on a title bar: the window moves with the pointer. True when it
-/// is the second press of a double click (the caller maximizes instead).
-pub fn start_move<C: Handle + 'static>(component: &C) -> bool {
-    let now = Instant::now();
-    let double = LAST_PRESS.with(|l| l.replace(Some(now))).is_some_and(|t| now.duration_since(t) < DOUBLE_CLICK);
-    if double {
-        LAST_PRESS.with(|l| l.set(None));
-        release_later(component);
-        return true;
-    }
-    component.window().with_desktop_window(|w| {
-        let _ = w.drag_window();
-    });
-    release_later(component);
-    false
-}
-
-/// The minimize button: asked of the compositor every time. A
-/// "minimized" flag of our own is one that Wayland never clears (a window restored
-/// from the taskbar says nothing), so a second `set_minimized(true)` was a
-/// no-op and the button stopped working.
+/// The minimize button: asked of the desktop every time. A "minimized" flag
+/// of our own is one that Wayland never clears (a window restored from the
+/// taskbar says nothing), so a second `set_minimized(true)` was a no-op and
+/// the button stopped working.
 pub fn minimize<C: Handle + 'static>(component: &C) {
     component.window().with_desktop_window(|w| w.set_minimized(true));
 }
 
 /// A press on an edge or a corner ("n", "se"…): the window resizes.
 pub fn start_resize<C: Handle + 'static>(component: &C, edge: &str) {
-    use winit::window::ResizeDirection as D;
-    let direction = match edge {
-        "n" => D::North,
-        "s" => D::South,
-        "e" => D::East,
-        "w" => D::West,
-        "ne" => D::NorthEast,
-        "nw" => D::NorthWest,
-        "se" => D::SouthEast,
-        _ => D::SouthWest,
+    let edge = match edge {
+        "n" => Edge::Top,
+        "s" => Edge::Bottom,
+        "e" => Edge::Right,
+        "w" => Edge::Left,
+        "ne" => Edge::TopRight,
+        "nw" => Edge::TopLeft,
+        "se" => Edge::BottomRight,
+        _ => Edge::BottomLeft,
     };
-    component.window().with_desktop_window(|w| {
-        let _ = w.drag_resize_window(direction);
-    });
-    release_later(component);
+    component.window().with_desktop_window(|w| w.drag_edge(edge));
 }
 
 /// What happens to a window that the design does not hear.
@@ -88,6 +123,9 @@ pub enum Happened {
     Pressed(f32, f32),
     /// The screen's scale is another one.
     Scaled,
+    /// The files that went with the mouse were let go of; whether somebody
+    /// took them.
+    Taken(bool),
 }
 
 /// Tells `f` what happens to the window, each on the next turn of the event
@@ -111,23 +149,71 @@ pub fn follow<C: Handle + 'static>(component: &C, f: impl Fn(&C, Happened) + 'st
                 f(&c, what);
             });
         };
-        match event {
-            winit::event::WindowEvent::Resized(_) => tell(Happened::Resized { maximized: false }),
-            winit::event::WindowEvent::ScaleFactorChanged { .. } => tell(Happened::Scaled),
-            winit::event::WindowEvent::CursorMoved { position, .. } => {
-                let scale = window.scale_factor();
-                cursor.set((position.x as f32 / scale, position.y as f32 / scale));
+        let unit = |[x, y]: [f64; 2]| {
+            let scale = window.scale_factor();
+            (x as f32 / scale, y as f32 / scale)
+        };
+        let moved = |to: (f32, f32)| {
+            if press(|p| p.moved(to)) {
+                let weak = weak.clone();
+                gui::Timer::once(Duration::ZERO, move || {
+                    if let Some(c) = weak.upgrade() {
+                        c.window().with_desktop_window(|w| w.drag());
+                    }
+                });
             }
-            // Files dragged from the file manager (X11, Windows; Wayland: dropped.rs).
-            winit::event::WindowEvent::HoveredFile(_)
-            | winit::event::WindowEvent::DroppedFile(_)
-            | winit::event::WindowEvent::HoveredFileCancelled => crate::dropped::winit_event(event),
-            winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, .. } => {
+        };
+        match event {
+            Event::Resized(_) => tell(Happened::Resized { maximized: false }),
+            Event::Scaled(_) => tell(Happened::Scaled),
+            Event::MouseMoved(at) => {
+                cursor.set(unit(*at));
+                moved(cursor.get());
+            }
+            Event::Mouse { down: true, .. } => {
                 let (x, y) = cursor.get();
+                // (The title bar hears of it after this.)
+                press(|p| (p.at, p.held) = ((x, y), false));
                 tell(Happened::Pressed(x, y));
             }
+            Event::Touch { what: Finger::Down, at, .. } => press(|p| (p.at, p.held) = (unit(*at), false)),
+            Event::Touch { what: Finger::Moved, at, .. } => moved(unit(*at)),
+            Event::Mouse { down: false, .. } | Event::Touch { .. } | Event::MouseTaken => press(|p| p.held = false),
+            Event::FilesTaken(taken) => tell(Happened::Taken(*taken)),
+            Event::FilesOver(files) => crate::dropped::tell(DropEvent::Hover(files.clone())),
+            Event::FilesLeft => crate::dropped::tell(DropEvent::Left),
+            Event::FilesDropped(files) => crate::dropped::tell(DropEvent::Dropped(files.clone())),
             _ => {}
         }
         gui::native::AfterApp::GoOn
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_goes_with_the_mouse_once_it_moves() {
+        let now = Instant::now();
+        let mut p = Press { at: (50.0, 10.0), ..Press::default() };
+        assert!(!p.moved((90.0, 10.0)), "nothing is pressed");
+        assert!(!p.down(now));
+        assert!(!p.moved((52.0, 11.0)), "a hand that rests");
+        assert!(p.moved((50.0, 5.0)));
+        assert!(!p.moved((50.0, 0.0)), "the desktop has it already");
+        // Again and again, a bit at a time.
+        assert!(!p.down(now + Duration::from_millis(200)), "it was moved in between");
+    }
+
+    #[test]
+    fn two_clicks_are_a_double_click() {
+        let now = Instant::now();
+        let ms = |n| now + Duration::from_millis(n);
+        let mut p = Press::default();
+        assert!(!p.down(ms(0)) && p.down(ms(200)));
+        assert!(!p.held, "it is maximized: it does not go anywhere");
+        assert!(!p.down(ms(300)), "a third one is the first of the next");
+        assert!(!p.down(ms(900)), "too late");
+    }
 }

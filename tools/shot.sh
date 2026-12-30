@@ -24,9 +24,10 @@ for v in "$@"; do
         LANG=*) all+=("LC_ALL=${v#LANG=}") ;;
         SET=*)
             mkdir -p "$home/c/$bin"
+            # ("general" is written "%general": the plain word is for no group.)
             tr ';' '\n' <<< "${v#SET=}" | sort | awk '
                 { i = index($0, "/"); g = substr($0, 1, i - 1)
-                  if (g != last) print "[" g "]"
+                  if (g != last) print "[" (tolower(g) == "general" ? "%" : "") g "]"
                   last = g; print substr($0, i + 1) }' > "$home/c/$bin/$bin.conf" ;;
         *) all+=("AXIOKYN_SCREENSHOT_$v") ;;
     esac

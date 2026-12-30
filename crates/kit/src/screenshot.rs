@@ -4,6 +4,7 @@
 //! checking the interface without a display. Time is made up (`pass`): two
 //! runs, or two builds, are at the same instant in every frame.
 
+use axiokyn_base::png;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -42,6 +43,12 @@ pub fn install() -> Rc<PictureWindow> {
     let partial = std::env::var_os("AXIOKYN_SCREENSHOT_PARTIAL").is_some();
     let kind = if partial { Keeps::TheLast } else { Keeps::Nothing };
     let window = PictureWindow::new(kind);
+    // AXIOKYN_RENDERER=opengl|vulkan: painted by the graphics card.
+    if let Some(kind) = std::env::var("AXIOKYN_RENDERER").ok().and_then(|v| v.parse().ok()) {
+        let start = std::time::Instant::now();
+        let card = window.paint_with(kind).unwrap_or_else(|e| panic!("{e}"));
+        eprintln!("painted by {kind:?} {card}, ready in {} ms", start.elapsed().as_millis());
+    }
     gui::platform::set_stage(Box::new(Offscreen { window: window.clone() })).expect("platform");
     window
 }
@@ -80,7 +87,7 @@ pub fn capture(window: &PictureWindow, path: &str) {
             let Some(event) = events.next() else { break };
             match event.strip_prefix("wait:") {
                 Some(ms) => wait = ms.trim().parse().unwrap_or(0),
-                None => pointer_events(window, event),
+                None => do_event(window, event),
             }
         }
         window.request_redraw();
@@ -96,112 +103,146 @@ pub fn capture(window: &PictureWindow, path: &str) {
         frame += 1;
     }
     save(&buffer, pw, ph, path);
+    if std::env::var_os("AXIOKYN_SCREENSHOT_CARDS").is_some() {
+        compare(window, &buffer, pw as usize, path);
+    }
+    // AXIOKYN_SCREENSHOT_TIMES=200: how long painting all of it takes, so
+    // many times.
+    if let Some(n) = std::env::var("AXIOKYN_SCREENSHOT_TIMES").ok().and_then(|n| n.parse().ok()) {
+        let [own, all] = window.time(n).map(|d| d.as_secs_f64() * 1000.0);
+        eprintln!("{pw}x{ph}: {own:.3} ms a frame here, {all:.3} ms until it is done");
+    }
+}
+
+/// AXIOKYN_SCREENSHOT_CARDS=1: OpenGL and Vulkan paint the same picture, which
+/// has to come out as the processor's but for what each one rounds.
+fn compare(window: &PictureWindow, want: &[PicturePixel], width: usize, path: &str) {
+    use gui::Renderer::{OpenGl, Vulkan};
+    for kind in [OpenGl, Vulkan] {
+        let card = match window.paint_with(kind) {
+            Ok(card) => card,
+            Err(e) => {
+                eprintln!("{kind:?}: not compared, {e}");
+                continue;
+            }
+        };
+        let mut got = vec![PicturePixel::default(); want.len()];
+        window.request_redraw();
+        window.draw_if_wanted(|r| r.render(&mut got, width));
+        let far = |a: &PicturePixel, b: &PicturePixel| {
+            let all = [(a.red, b.red), (a.green, b.green), (a.blue, b.blue), (a.alpha, b.alpha)];
+            all.iter().map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0)
+        };
+        let most = got.iter().zip(want).map(|(a, b)| far(a, b)).max().unwrap_or(0);
+        let others = got.iter().zip(want).filter(|(a, b)| a != b).count();
+        eprintln!("{kind:?}: {others} pixels are others, by {most} of 255 at most ({card})");
+        if most > 3 {
+            save(&got, width as u32, (want.len() / width) as u32, &format!("{path}.{kind:?}.png"));
+            std::process::exit(1);
+        }
+    }
+    window.paint_with(gui::Renderer::Memory).expect("memory is always there");
 }
 
 fn save(buffer: &[PicturePixel], pw: u32, ph: u32, path: &str) {
-    let mut img = image::RgbaImage::new(pw, ph);
-    for (i, p) in buffer.iter().enumerate() {
-        let a = p.alpha as u32;
-        let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
-        img.put_pixel(i as u32 % pw, i as u32 / pw, image::Rgba([un(p.red), un(p.green), un(p.blue), p.alpha]));
-    }
-    img.save(path).expect("png");
+    let rgba: Vec<u8> = buffer
+        .iter()
+        .flat_map(|p| {
+            let a = p.alpha as u32;
+            let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
+            [un(p.red), un(p.green), un(p.blue), p.alpha]
+        })
+        .collect();
+    std::fs::write(path, png::write(pw, ph, &rgba)).expect("png");
 }
 
-fn pointer_events(window: &PictureWindow, events: &str) {
+/// One of the things AXIOKYN_SCREENSHOT_EVENTS says are done to the window
+/// (docs/start.md). "ctrl+" and "shift+" before it, or before its key: held
+/// meanwhile.
+fn do_event(window: &PictureWindow, event: &str) {
     use gui::LogicalPosition;
-    use gui::platform::{MouseButton, WindowEvent};
-    for event in events.split(';').filter(|e| !e.is_empty()) {
-        let Some((kind, at)) = event.split_once(':') else { continue };
-        // "key:space|tab|down|up|left|right|enter|escape|delete|ctrl+a…": pressed and released.
-        if kind == "key" {
-            use gui::platform::Key;
-            let (ctrl, name) = match at.strip_prefix("ctrl+") {
-                Some(n) => (true, n),
-                None => (false, at),
-            };
-            let text: gui::SharedText = match name {
-                "space" => " ".into(),
-                "down" => Key::Down.into(),
-                "up" => Key::Up.into(),
-                "enter" => Key::Return.into(),
-                "escape" => Key::Escape.into(),
-                "delete" => Key::Delete.into(),
-                "tab" => Key::Tab.into(),
-                "left" => Key::Left.into(),
-                "right" => Key::Right.into(),
-                other => other.into(),
-            };
-            if ctrl {
-                window.tell_event(WindowEvent::KeyPressed { text: Key::Control.into() });
+    use gui::platform::{Key, MouseButton, WindowEvent as E};
+    let tell = |e: E| window.tell_event(e);
+    let button = MouseButton::Left;
+    let (mut kind, mut at) = event.split_once(':').unwrap_or((event, ""));
+    let mut held: Vec<gui::SharedText> = Vec::new();
+    for (name, key) in [("ctrl+", Key::Control), ("shift+", Key::Shift)] {
+        for text in [&mut kind, &mut at] {
+            if let Some(rest) = text.strip_prefix(name) {
+                *text = rest;
+                held.push(key.into());
             }
-            window.tell_event(WindowEvent::KeyPressed { text: text.clone() });
-            window.tell_event(WindowEvent::KeyReleased { text });
-            if ctrl {
-                window.tell_event(WindowEvent::KeyReleased { text: Key::Control.into() });
-            }
-            gui::platform::advance_time();
-            continue;
         }
-        // "wheel:x,y,dy": a wheel turned there (dy px, 60 a notch, up > 0),
-        // then the time an ease takes.
-        if kind == "wheel" {
-            let v: Vec<f32> = at.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-            if v.len() == 3 {
-                let position = LogicalPosition::new(v[0], v[1]);
-                window.tell_event(WindowEvent::MouseMoved { position });
-                window.tell_event(WindowEvent::WheelTurned { position, delta_x: 0.0, delta_y: v[2] });
-                // In a film, what it does is what is seen.
-                if std::env::var_os("AXIOKYN_SCREENSHOT_FILM").is_none() {
-                    for _ in 0..20 {
-                        pass(10);
-                    }
-                }
-            }
-            continue;
-        }
-        // "drag:x1,y1,x2,y2": pressed at the first point, moved in steps to
-        // the second, released there.
-        if kind == "drag" {
-            let v: Vec<f32> = at.split(',').filter_map(|n| n.trim().parse().ok()).collect();
-            if v.len() == 4 {
-                let at = |t: f32| LogicalPosition::new(v[0] + (v[2] - v[0]) * t, v[1] + (v[3] - v[1]) * t);
-                window.tell_event(WindowEvent::MouseMoved { position: at(0.0) });
-                window.tell_event(WindowEvent::MousePressed { position: at(0.0), button: MouseButton::Left });
-                for step in 1..=10 {
-                    window.tell_event(WindowEvent::MouseMoved { position: at(step as f32 / 10.0) });
-                    gui::platform::advance_time();
-                }
-                window.tell_event(WindowEvent::MouseReleased { position: at(1.0), button: MouseButton::Left });
-                gui::platform::advance_time();
-            }
-            continue;
-        }
-        let Some((x, y)) =
-            at.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f32>().ok()?, y.trim().parse::<f32>().ok()?)))
-        else {
-            continue;
-        };
-        let position = LogicalPosition::new(x, y);
-        window.tell_event(WindowEvent::MouseMoved { position });
-        // "press": pressed, never released here (as when the compositor
-        // takes the drag and keeps the release).
-        if kind == "press" {
-            window.tell_event(WindowEvent::MousePressed { position, button: MouseButton::Left });
-            for _ in 0..3 {
-                gui::platform::advance_time();
-            }
-            continue;
-        }
-        let button = match kind {
-            "click" => Some(MouseButton::Left),
-            "rclick" => Some(MouseButton::Right),
-            _ => None,
-        };
-        if let Some(button) = button {
-            window.tell_event(WindowEvent::MousePressed { position, button });
-            window.tell_event(WindowEvent::MouseReleased { position, button });
-        }
-        gui::platform::advance_time();
     }
+    held.iter().for_each(|text| tell(E::KeyPressed { text: text.clone() }));
+    let key = |text: gui::SharedText| {
+        tell(E::KeyPressed { text: text.clone() });
+        tell(E::KeyReleased { text });
+    };
+    let v: Vec<f32> = at.split(',').filter_map(|n| n.trim().parse().ok()).collect();
+    let point = |i: usize| LogicalPosition::new(v[i], v[i + 1]);
+    match (kind, v.len()) {
+        ("key", _) => key(match at {
+            "space" => " ".into(),
+            "down" => Key::Down.into(),
+            "up" => Key::Up.into(),
+            "left" => Key::Left.into(),
+            "right" => Key::Right.into(),
+            "home" => Key::Home.into(),
+            "end" => Key::End.into(),
+            "pageup" => Key::PageUp.into(),
+            "pagedown" => Key::PageDown.into(),
+            "enter" => Key::Return.into(),
+            "escape" => Key::Escape.into(),
+            "delete" => Key::Delete.into(),
+            "tab" => Key::Tab.into(),
+            other => other.into(),
+        }),
+        ("type", _) => at.chars().for_each(|c| key(c.into())),
+        // A wheel turned there (dy px, 60 a notch, up > 0), then the time
+        // an ease takes. (In a film, what it does is what is seen.)
+        ("wheel", 3) => {
+            let position = point(0);
+            tell(E::MouseMoved { position });
+            tell(E::WheelTurned { position, delta_x: 0.0, delta_y: v[2] });
+            if std::env::var_os("AXIOKYN_SCREENSHOT_FILM").is_none() {
+                (0..20).for_each(|_| pass(10));
+            }
+        }
+        // Pressed at the first point, moved in steps to the second,
+        // released there.
+        ("drag", 4) => {
+            let at = |t: f32| LogicalPosition::new(v[0] + (v[2] - v[0]) * t, v[1] + (v[3] - v[1]) * t);
+            tell(E::MouseMoved { position: at(0.0) });
+            tell(E::MousePressed { position: at(0.0), button });
+            for step in 1..=10 {
+                tell(E::MouseMoved { position: at(step as f32 / 10.0) });
+                gui::platform::advance_time();
+            }
+            tell(E::MouseReleased { position: at(1.0), button });
+        }
+        ("move", 2) => tell(E::MouseMoved { position: point(0) }),
+        // Pressed and never released here (as when the compositor takes
+        // the drag and keeps the release), unless "release" comes after.
+        ("press", 2) => {
+            tell(E::MouseMoved { position: point(0) });
+            tell(E::MousePressed { position: point(0), button });
+            (0..2).for_each(|_| gui::platform::advance_time());
+        }
+        ("release", 2) => {
+            tell(E::MouseMoved { position: point(0) });
+            tell(E::MouseReleased { position: point(0), button });
+        }
+        ("click" | "rclick" | "dclick", 2) => {
+            let (position, button) = (point(0), if kind == "rclick" { MouseButton::Right } else { button });
+            tell(E::MouseMoved { position });
+            for _ in 0..if kind == "dclick" { 2 } else { 1 } {
+                tell(E::MousePressed { position, button });
+                tell(E::MouseReleased { position, button });
+            }
+        }
+        _ => eprintln!("what is \"{event}\"?"),
+    }
+    held.into_iter().rev().for_each(|text| tell(E::KeyReleased { text }));
+    gui::platform::advance_time();
 }

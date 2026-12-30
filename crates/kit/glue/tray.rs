@@ -6,7 +6,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use axiokyn_kit::desktop::raise;
 use axiokyn_kit::desktop::tray::Tray;
 use axiokyn_kit::desktop::tray_menu::{Command, Entry};
 use gui::Handle;
@@ -25,6 +24,15 @@ pub(super) struct State {
     pub available: Cell<bool>,
     /// A thread is finding out.
     asking: Cell<bool>,
+    /// The window is not shown until it is known that there is no icon.
+    pub quiet: Cell<bool>,
+}
+
+impl State {
+    /// Whether there may be an icon soon.
+    pub fn is_asking(&self) -> bool {
+        self.asking.get()
+    }
 }
 
 impl Kit {
@@ -101,6 +109,9 @@ impl Kit {
                 tray.set_tooltip(&tooltip);
             }
         }
+        if state.quiet.take() && tray.is_none() {
+            self.raise();
+        }
         *state.tray.borrow_mut() = tray;
         if wanted != (self.flag("general/closeToTray") || state.rows.borrow().is_some()) {
             self.check_tray();
@@ -116,8 +127,8 @@ impl Kit {
                 self.keep_geometry(&self.frame(0));
                 let _ = self.window().hide();
             }
-            Command::Activate => raise::raise(self.window(), token()),
-            Command::Menu(id) if id == OPEN => raise::raise(self.window(), token()),
+            Command::Activate => self.front(token()),
+            Command::Menu(id) if id == OPEN => self.front(token()),
             Command::Menu(id) if id == QUIT => {
                 self.quit();
             }

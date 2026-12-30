@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The desktop's notifications (org.freedesktop.Notifications), for what
-//! ends while the window is not in sight. In the window, a message is
+//! The desktop's notifications (org.freedesktop.Notifications; on Windows,
+//! those of an icon of the panel), for what ends while the window is not in
+//! sight. In the window, a message is
 //! `Kit::message`.
 
 /// Shows one, on a thread of its own; nothing when the desktop has none.
@@ -15,28 +16,28 @@ pub fn show(title: &str, text: &str) {
 }
 
 #[cfg(target_os = "linux")]
-fn send(title: &str, text: &str) -> zbus::Result<()> {
-    use std::collections::HashMap;
-    use std::time::Duration;
-    use zbus::zvariant::Value;
+fn send(title: &str, text: &str) -> Result<(), super::bus::Error> {
+    use super::bus::{Bus, To, Value};
+    const NAME: &str = "org.freedesktop.Notifications";
     let app = crate::app::app();
-    let conn = super::bus::Bus::Session.connect(Duration::from_secs(5))?;
-    let hints: HashMap<&str, Value> = HashMap::from([("desktop-entry", Value::from(app.id))]);
-    let actions: Vec<&str> = Vec::new();
-    conn.call_method(
-        Some("org.freedesktop.Notifications"),
-        "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
-        "Notify",
-        &(app.name, 0u32, app.id, title, plain(text), actions, hints, -1i32),
-    )?;
-    Ok(())
+    let to = To { name: NAME, path: "/org/freedesktop/Notifications", interface: NAME };
+    let body = vec![
+        app.name.into(),
+        // Not in the place of another.
+        0u32.into(),
+        app.id.into(),
+        title.into(),
+        plain(text).into(),
+        Value::texts([""; 0]),
+        Value::map([("desktop-entry", app.id.into())]),
+        // For as long as the desktop wants.
+        (-1).into(),
+    ];
+    Bus::session()?.call(to, "Notify", body).map(|_| ())
 }
 
-#[cfg(not(target_os = "linux"))]
-fn send(_title: &str, _text: &str) -> Result<(), &'static str> {
-    Err("not on this system yet")
-}
+#[cfg(windows)]
+use super::windows::icon::notify as send;
 
 /// The body allows some markup: what is not meant as such is escaped.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

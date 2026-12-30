@@ -1,4 +1,4 @@
-// Headless Wayland compositor for testing the apps (Rust/winit)
+// Headless Wayland compositor for testing the apps
 // with a real window at any scale, without a display: several surfaces
 // (toplevels and popups), pointer and keyboard. Each surface keeps a
 // "screen" copy updated only where damaged, the last buffer whole, and the
@@ -228,8 +228,8 @@ static void surface_commit(struct wl_client* c, struct wl_resource* r)
     if (s->role != ROLE_NONE && !s->configured) {
         configure_role(s);
         s->configured = 1;
-        // On the one output: winit's current_monitor() needs it (the
-        // windows open within the screen's height).
+        // On the one output: from it a window knows its screen (it opens
+        // within its height).
         for (int i = 0; i < output_count; ++i)
             if (outputs[i] && wl_resource_get_client(outputs[i]) == wl_resource_get_client(s->res))
                 wl_surface_send_enter(s->res, outputs[i]);
@@ -489,10 +489,8 @@ static void seat_get_pointer(struct wl_client* c, struct wl_resource* r, uint32_
 {
     struct wl_resource* p = wl_resource_create(c, &wl_pointer_interface, wl_resource_get_version(r), id);
     wl_resource_set_implementation(p, &pointer_impl, NULL, pointer_destroy);
-    // A client's first one gets the input: the window's (winit's). With
-    // DND=1 the clipboard (smithay-clipboard) binds a pointer and a keyboard
-    // of its own afterwards, only for their serials. A new client (the app
-    // restarted) takes over.
+    // A client's first one gets the input: others it may make afterwards are
+    // only for their serials. A new client (the app restarted) takes over.
     if (!pointer_res || wl_resource_get_client(pointer_res) != c) pointer_res = p;
 }
 // --- keyboard (a US keymap from xkbcommon)

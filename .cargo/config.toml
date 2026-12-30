@@ -2,3 +2,8 @@
 # clean Windows with nothing to install first (no MSVC runtime to install).
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Less code repeated where it is called: a tenth of the program, and as fast
+# (what is called most says #[inline]).
+[target.'cfg(all())']
+rustflags = ["-C", "llvm-args=--inline-threshold=15"]

@@ -2,6 +2,7 @@
 //! The design files as they are read, and everything they make: elements,
 //! properties, instances of components and trees, each with its number.
 
+use crate::defs::told;
 use crate::ir::{Expr, Id};
 use crate::lex::{Pos, Result, error};
 use crate::parse::{self, Access, Component, Element, File, TypeName};
@@ -97,8 +98,8 @@ pub struct Node {
     pub giver: Option<Place>,
     /// The pieces of a path.
     pub pieces: Vec<Id>,
-    /// Accessible properties, as the engine names them.
-    pub access: BTreeMap<String, (Option<Code>, Expr)>,
+    /// What a screen reader is told of it, by its place in `told::NAMES`.
+    pub access: BTreeMap<u32, (Option<Code>, Expr)>,
     /// Whose properties and number new ones made for it use.
     pub inst: Id,
     pub number: u32,
@@ -248,6 +249,8 @@ pub struct Design {
     numbers: HashMap<*const Element, u32>,
     /// Kept so that the addresses above stay theirs.
     parsed: Vec<File>,
+    /// The structs exported: the app's too, used by a global or not.
+    pub types: Vec<Type>,
 }
 
 fn add<T>(list: &mut Vec<T>, x: T) -> Id {
@@ -661,8 +664,10 @@ impl Design {
         for b in &e.bindings {
             let code = Code { expr: b.value.clone(), place: p, args: Rc::new(b.args.clone()) };
             if let Some(what) = b.name.strip_prefix("reader-") {
-                let key = pascal(what);
-                self.node_mut(p.node).access.entry(key).or_insert((Some(code), Expr::Void));
+                let Some(which) = told::NAMES.iter().position(|n| *n == what) else {
+                    return error(&b.at, format!("a reader is told: {}", told::NAMES.join(", ")));
+                };
+                self.node_mut(p.node).access.entry(which as u32).or_insert((Some(code), Expr::Void));
                 continue;
             }
             let id = self.wanted(p, &b.name, &b.at)?;
@@ -740,7 +745,7 @@ pub fn load(main: &Path, libraries: &[(String, PathBuf)], also: Option<&Path>) -
                 let t = d.window(&c, f)?;
                 d.windows.push((n, t));
             }
-            Def::Type(_) => {}
+            Def::Type(t) => d.types.push(t),
         }
     }
     Ok(d)
@@ -759,9 +764,4 @@ fn clean(p: &Path) -> PathBuf {
         }
     }
     out
-}
-
-/// `action-set-value` as `ActionSetValue`.
-fn pascal(s: &str) -> String {
-    s.split('-').map(|w| w[..1].to_uppercase() + &w[1..]).collect()
 }

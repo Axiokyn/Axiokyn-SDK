@@ -1,5 +1,7 @@
 // What the pages and Rust (gallery/app) tell one another.
 
+import { TableRow, GridTile, PillItem } from "@kit";
+
 export struct Document {
     id: string,
     name: string,
@@ -9,9 +11,10 @@ export struct Document {
 
 export global Gallery {
     given <[Document]> items;
-    shared <string> selected;            // a document's id
     shared <string> search;
     given <string> status;
+    given <[TableRow]> files;
+    given <[GridTile]> albums;
     // What the controls hold.
     shared <bool> notices: true;
     shared <bool> remember;
@@ -20,9 +23,25 @@ export global Gallery {
     shared <float> volume: 0.6;
     shared <float> copies: 2;
     shared <string> title;
+    shared <string> notes;
+    shared <int> stars: 3;
+    shared <string> colour: "violet";
+    shared <[float]> bands: [0, 4, 2, -3, -1, 5];
+    given <[PillItem]> shown;
+    callback pill(string, bool);
+    given <[float]> load;                // the last minute, 0..100
+    // The page of the desktop.
+    given <image> picture;
+    given <string> picture-name;
+    given <string> song;
+    given <bool> playing;
+    shared <string> edge: "top";
+    shared <bool> edge-along;
+    shared <bool> edge-reserves;
+    shared <bool> edge-shown;
+    callback player(string);             // "toggle", "next" or "previous"
     shared <bool> asking;                // the Sheet of the menus page
     callback searched(string);
     callback bar-clicked(string);        // a button of the top bar, or "new"
-    callback opened(string);             // a document
     callback example(string);            // a button of the page of menus
 }

@@ -49,9 +49,9 @@ export global Theme {
     shown <color> frame-shown: decorated ? frame.with-opacity(0.55) : frame;
     shown <color> pane-shown: decorated ? pane.with-opacity(0.55) : pane;
     given <string> font-family: "Inter";
-    // Figures all as wide (times, counts, columns of numbers): Inter with its
-    // tabular figures built in.
-    shown <string> tnum-family: font-family == "Inter" ? "Inter Tnum" : font-family;
+    // Figures all as wide (times, counts, columns of numbers), if the font has
+    // them.
+    shown <string> tnum-family: font-family + ":tnum";
     // How long a small change takes: nothing without animations.
     given <bool> animations: true;
     shown <duration> quick: animations ? 140ms : 0ms;

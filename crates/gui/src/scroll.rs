@@ -269,6 +269,18 @@ pub fn into_view(w: &Window, item: &Item, [x, y, width, height]: [f32; 4], smoot
     }
 }
 
+/// How much of an element is seen at once: the height of what it moves in.
+pub fn page(item: &Item) -> f32 {
+    let mut current = item.up();
+    while let Some(i) = current {
+        if i.class() == crate::defs::item::MOVER {
+            return Pane::new(&i).seen[1];
+        }
+        current = i.up();
+    }
+    0.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

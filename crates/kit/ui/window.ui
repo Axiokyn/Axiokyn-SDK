@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The windows: AppWindow, the app's (top bar, side panel, pages), ToolWindow,
-// a smaller one with a title bar, and FramedWindow, what both start from.
+// a smaller one with a title bar, EdgeWindow, a bar on an edge of the screen,
+// and FramedWindow, what all of them start from.
 
 import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
 import { Shell, Overlay, Menus, Dialogs } from "shared.ui";
 import { WindowActions, WindowButtons, WindowOutline, ResizeGrips } from "chrome.ui";
 import { UiText, IconButton, SearchField } from "controls.ui";
-import { MenuLayer, DialogLayer, TipLayer, MessageLayer, DropLayer } from "overlay.ui";
+import { MenuLayer, DialogLayer, TipLayer, MessageLayer, CarryLayer, DropLayer } from "overlay.ui";
 import { NavItem, Sidebar, Splitter } from "sidebar.ui";
 
 // A window without the system's frame: rounded corners, its outline, the
 // edges that resize it, the shortcuts every app has, and over it all the
 // menus, questions, tooltips and messages. What is put in it fills it.
 export component FramedWindow is Window {
-    shown <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+    given <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+    given <bool> resizes: true;          // its edges, with the mouse
     given <color> ground: Theme.frame;
     given <bool> decorated: false;       // the Appearance's background shows
     given <length> message-above: 0px;
@@ -84,12 +86,13 @@ export component FramedWindow is Window {
             @inside
         }
         MessageLayer { above: root.message-above; }
+        CarryLayer { }
         DropLayer { corner: root.corner; }
         DialogLayer { }
         MenuLayer { }
         TipLayer { }
         WindowOutline { radius: root.corner; }
-        ResizeGrips { enabled: !WindowActions.maximized; }
+        ResizeGrips { enabled: root.resizes && !WindowActions.maximized; }
     }
 }
 
@@ -159,10 +162,20 @@ export component ToolWindow is FramedWindow {
     }
 }
 
+// A bar, a panel or a console on an edge of the screen, above the other
+// windows: `Kit::show_on_edge` puts it there. As large as it is said to be;
+// its menus and questions open inside of it, if there is room.
+export component EdgeWindow is FramedWindow {
+    corner: 0px;
+    resizes: false;
+}
+
 // The logo and the name in two tones (Sora bold), with a faint rim around the
 // logo. The logo is the app's packaging/icons/icon.svg.
 export component Brand is Box {
     given <length> logo: 30px;
+    reader-role: image;
+    reader-name: Shell.name;
     width: logo + 5px + 8px + word.wanted-width;
     height: logo + 5px;
     for i in 3: Box {
@@ -246,6 +259,7 @@ export component TopBar is Box {
     own <length> heading-x: max(root.pages-left + 29px, brand.x + brand.width + 24px);
     own <length> text-height: title-text.wanted-height + (subtitle != "" ? subtitle-text.wanted-height : 0);
     title-text := Text {
+        reader-role: heading;
         x: root.heading-x;
         y: (root.height - root.text-height) / 2;
         width: root.title-width;

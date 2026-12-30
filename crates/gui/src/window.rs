@@ -1,7 +1,7 @@
 //! A window: its trees, its popups, and when it has to be painted.
 
 use crate::defs::*;
-use crate::draw::{Canvas, Sheet, Pixel, Rect, Region};
+use crate::draw::{Canvas, Pixel, Rect, Region, Sheet};
 use crate::graph::{self, Node};
 use crate::paint::{self, Painter, Update};
 use crate::tree::{self, Tree, ground};

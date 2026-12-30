@@ -50,7 +50,6 @@ pub fn classes(b: Base) -> &'static [u32] {
         Base::Window | Base::Popup => &[item::WINDOW],
         Base::Clip => &[item::CLIP],
         Base::Opacity => &[item::OPACITY],
-        Base::Transform => &[item::TRANSFORM],
         _ => &[item::EMPTY],
     }
 }

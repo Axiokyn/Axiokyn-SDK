@@ -112,6 +112,40 @@ macro_rules! words {
 
 /// "No code", "no slot": nothing there.
 pub const NONE: u32 = u32::MAX;
+/// What a screen reader is told of an element: `reader-role` and the others.
+pub mod told {
+    pub const NAMES: [&str; 15] = [
+        "role", "name", "about", "value", "now", "least", "most", "step", "checked", "selected", "open", "enabled",
+        "press", "move-to", "current",
+    ];
+    /// The kinds of things there are, `Role` in the design.
+    pub const ROLES: [&str; 23] = [
+        "none",
+        "button",
+        "checkbox",
+        "switch",
+        "radio",
+        "choice",
+        "tab",
+        "tabs",
+        "list",
+        "row",
+        "table",
+        "image",
+        "slider",
+        "progress",
+        "link",
+        "menu",
+        "menu-item",
+        "heading",
+        "text",
+        "group",
+        "dialog",
+        "alert",
+        "tip",
+    ];
+}
+
 /// See TreeDef::inits.
 pub const WATCH: u32 = u32::MAX;
 pub const TIMERS: u32 = u32::MAX - 1;
@@ -208,7 +242,7 @@ words! {
         pub geom: u32,
         /// Items: where its properties start in TreeDef::props.
         pub props: u32,
-        /// Some accessible property is set here.
+        /// A screen reader is told something of it: some `reader-…` is set.
         pub accessible: u32,
     }
 
@@ -266,7 +300,8 @@ words! {
 
     pub struct AccessDef {
         pub node: u32,
-        pub what: String,
+        /// Which of [`told`].
+        pub what: u32,
         pub inst: u32,
         pub code: u32,
     }
@@ -348,9 +383,8 @@ pub const CLASSES: &[(&str, &[&str])] = &[
         ],
     ),
     ("Opacity", &["opacity"]),
-    ("Transform", &["turn", "scale-x", "scale-y", "turn-around"]),
     ("Text", TEXT),
-    ("Image", &["source", "recolor", "fitting", "sampling", "width", "height"]),
+    ("Image", &["source", "recolor", "fitting", "sampling", "width", "height", "turn"]),
     (
         "Path",
         &[
@@ -394,6 +428,7 @@ pub const CLASSES: &[(&str, &[&str])] = &[
             "accepted",
             "edited",
             "key-typed",
+            "wrap",
         ],
     ),
     (
@@ -455,15 +490,14 @@ pub mod item {
     pub const BORDER: u32 = 3;
     pub const CLIP: u32 = 4;
     pub const OPACITY: u32 = 5;
-    pub const TRANSFORM: u32 = 6;
-    pub const TEXT: u32 = 7;
-    pub const IMAGE: u32 = 8;
-    pub const PATH: u32 = 9;
-    pub const MOVER: u32 = 10;
-    pub const LISTENER: u32 = 11;
-    pub const FIELD: u32 = 12;
-    pub const TOUCH: u32 = 13;
-    pub const WINDOW: u32 = 14;
+    pub const TEXT: u32 = 6;
+    pub const IMAGE: u32 = 7;
+    pub const PATH: u32 = 8;
+    pub const MOVER: u32 = 9;
+    pub const LISTENER: u32 = 10;
+    pub const FIELD: u32 = 11;
+    pub const TOUCH: u32 = 12;
+    pub const WINDOW: u32 = 13;
 
     pub mod rect {
         pub const BACKGROUND: u32 = 0;
@@ -478,12 +512,6 @@ pub mod item {
         pub const VISIBILITY: u32 = 1;
         pub const BORDER_WIDTH: u32 = 2;
         pub const TOP_LEFT: u32 = 3;
-    }
-    pub mod transform {
-        pub const ROTATION: u32 = 0;
-        pub const SCALE_X: u32 = 1;
-        pub const SCALE_Y: u32 = 2;
-        pub const ORIGIN: u32 = 3;
     }
     pub mod text {
         pub const TEXT: u32 = 0;
@@ -507,6 +535,7 @@ pub mod item {
         pub const RENDERING: u32 = 3;
         pub const WIDTH: u32 = 4;
         pub const HEIGHT: u32 = 5;
+        pub const TURN: u32 = 6;
     }
     pub mod path {
         pub const ELEMENTS: u32 = 0;
@@ -557,6 +586,7 @@ pub mod item {
         pub const ACCEPTED: u32 = 17;
         pub const EDITED: u32 = 18;
         pub const KEY_TYPED: u32 = 19;
+        pub const WRAP: u32 = 20;
     }
     pub mod touch {
         pub const ENABLED: u32 = 0;

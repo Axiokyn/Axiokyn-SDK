@@ -25,7 +25,7 @@ complexity = { level = "allow", priority = -1 }
 # From here on, a copy of the SDK's (they only count in the root of a
 # workspace): change them there first.
 [profile.release]
-opt-level = 3
+opt-level = 2
 lto = "fat"
 codegen-units = 1
 panic = "unwind"
@@ -41,12 +41,12 @@ incremental = true
 opt-level = 1
 debug = "line-tables-only"
 
+[profile.dev.package.axiokyn-base]
+opt-level = 3
+
 [profile.dev.package.axiokyn-gui]
 opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 3
 debug = false
-
-[patch.crates-io]
-zbus = { path = "@SDK@/vendor/zbus" }

@@ -9,7 +9,7 @@ use crate::defs::{NONE, REPEATER, item};
 use crate::draw::{self, Area, Key, Paint, Rect, Region, Rounded, Shape, Sheet, Stencil, Texture, round};
 use crate::graph;
 use crate::image::Image;
-use crate::path::{self, Fit, Outline};
+use crate::path::{self, Cap, Fit, Join, Outline, Rule, Stroke, Style};
 use crate::text::{Inks, Placed};
 use crate::tree::Tree;
 use crate::value::{Brush, Color};
@@ -53,6 +53,8 @@ pub struct Picture {
     pub image: Image,
     pub tint: Color,
     pub fit: Fit,
+    /// Around its middle, in degrees, the way of a clock.
+    pub turn: f32,
 }
 
 #[derive(PartialEq)]
@@ -280,7 +282,7 @@ impl<'a> Update<'a> {
         };
         let size = [g[2], g[3]];
         let mut inner = around.moved([g[0], g[1]]);
-        let holds = matches!(def.class, item::CLIP | item::MOVER | item::OPACITY | item::TRANSFORM);
+        let holds = matches!(def.class, item::CLIP | item::MOVER | item::OPACITY);
         let visible = inner.visible(&self.rounds[..inner.rounds], self.scale);
         let seen = visible.is_some() && inner.is_seen(size);
         let mut look_changed = false;
@@ -563,7 +565,9 @@ impl<'a> Painter<'a> {
         if !self.sheet.touches(&seen) {
             return;
         }
-        let Some((data, premultiplied)) = p.image.pixels([to.width() as u32, to.height() as u32]) else { return };
+        let Some((data, premultiplied)) = p.image.pixels([to.width() as u32, to.height() as u32], p.turn) else {
+            return;
+        };
         let what = Texture {
             key: data.key(),
             owner: Some(&data),
@@ -587,32 +591,22 @@ impl<'a> Painter<'a> {
         // One that is fitted leaves half a line on every side.
         let half = if c.fit == Fit::Preserve { 0.0 } else { c.width / 2.0 * scale };
         let at = [area.x0 - whole.x0 as f32 + half, area.y0 - whole.y0 as f32 + half];
-        let place = |x: f32, y: f32| zeno::Vector::new(x * scale + at[0], y * scale + at[1]);
-        let commands = c.outline.commands(c.fit, size, c.view, c.width, place);
-        let mut paint = |b: &Brush, style: zeno::Style<'static>| {
+        let place = |x: f32, y: f32| [x * scale + at[0], y * scale + at[1]];
+        let steps = c.outline.steps(c.fit, size, c.view, c.width, place);
+        let mut paint = |b: &Brush, style: Style| {
             let paint = Paint::new(b, alpha, area, scale);
             if !paint.is_clear() {
                 let (w, h) = (whole.width() as u32, whole.height() as u32);
-                let key = Key::Curve(path::fingerprint(&commands, &style, w, h));
-                let mask = if self.sheet.has(&key) { Vec::new() } else { path::mask(&commands, style, w, h) };
+                let key = Key::Curve(path::fingerprint(&steps, &style, w, h));
+                let mask = if self.sheet.has(&key) { Vec::new() } else { path::mask(&steps, style, w, h) };
                 self.sheet.stencil(seen, &self.rounds, &Stencil { key, mask: &mask, area: whole, paint: &paint });
             }
         };
-        paint(&c.fill, zeno::Fill::NonZero.into());
+        paint(&c.fill, Style::Fill(Rule::NonZero));
         if c.width > 0.0 {
-            let mut s = zeno::Stroke::new(c.width * scale);
-            s.cap(match c.cap {
-                1 => zeno::Cap::Round,
-                2 => zeno::Cap::Square,
-                _ => zeno::Cap::Butt,
-            });
-            s.join(match c.join {
-                1 => zeno::Join::Round,
-                2 => zeno::Join::Bevel,
-                _ => zeno::Join::Miter,
-            });
-            s.miter_limit(c.miter);
-            paint(&c.stroke, s.into());
+            let cap = [Cap::Butt, Cap::Round, Cap::Square][(c.cap as usize).min(2)];
+            let join = [Join::Miter, Join::Round, Join::Bevel][(c.join as usize).min(2)];
+            paint(&c.stroke, Style::Stroke(Stroke { width: c.width * scale, cap, join, miter: c.miter }));
         }
     }
 }

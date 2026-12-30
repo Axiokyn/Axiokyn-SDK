@@ -281,8 +281,15 @@ pub fn parse(bytes: &[u8]) -> BTreeMap<String, Value> {
         }
         if trimmed[0] == b'[' {
             let end = trimmed.iter().position(|&c| c == b']').unwrap_or(trimmed.len());
-            let name = unescape_key(&trimmed[1..end]);
-            section = if name.eq_ignore_ascii_case("general") { String::new() } else { name };
+            let name = &trimmed[1..end];
+            section = if name.eq_ignore_ascii_case(b"general") {
+                String::new()
+            } else if name.eq_ignore_ascii_case(b"%general") {
+                // A group with that very name.
+                unescape_key(&name[1..])
+            } else {
+                unescape_key(name)
+            };
             continue;
         }
         let Some(eq) = trimmed.iter().position(|&c| c == b'=') else { continue };
@@ -843,6 +850,17 @@ empty=@Invalid()
         let v = parse(SAMPLE);
         let again = parse(&write(&v));
         assert_eq!(v, again);
+    }
+
+    /// Its name is the one of the keys in no group.
+    #[test]
+    fn a_group_called_general() {
+        let mut v = BTreeMap::new();
+        v.insert("general/language".to_string(), Value::Text("fr".into()));
+        v.insert("top".to_string(), Value::Text("1".into()));
+        let text = write(&v);
+        assert_eq!(text, b"[General]\ntop=1\n\n[%general]\nlanguage=fr\n");
+        assert_eq!(parse(&text), v);
     }
 
     #[test]

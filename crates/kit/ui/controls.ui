@@ -6,7 +6,7 @@
 
 import { Theme, TextMetrics, Pointer } from "theme.ui";
 import { Icons } from "icons.ui";
-import { Shell, Overlay, Menus } from "shared.ui";
+import { Shell, Prefs, Overlay, Menus } from "shared.ui";
 
 // An option of a combo box, a segmented control or a picker: its text and
 // the value it stands for.
@@ -35,6 +35,7 @@ export component Label is UiText {
 
 // A page's or a dialog's heading.
 export component Heading is UiText {
+    reader-role: heading;
     font-size: Theme.font-heading;
     font-weight: 700;
     overflow: cut-short;
@@ -98,6 +99,9 @@ export component Button is Box {
     given <bool> enabled: true;
     given <string> menu;
     callback clicked();
+    reader-role: button;
+    reader-enabled: root.enabled;
+    reader-press => { root.act(); }
     own <bool> filled: root.primary || root.danger;
     own <color> tone: root.danger ? #d13438 : Theme.accent;
     own <color> ink: root.danger ? white : root.primary ? Theme.on-accent : Theme.text;
@@ -164,6 +168,10 @@ export component IconButton is Box {
     given <string> menu;
     callback clicked();
     callback right-clicked();
+    reader-role: button;
+    reader-name: root.tooltip;
+    reader-enabled: root.enabled;
+    reader-press => { root.act(); }
     function act() {
         Overlay.tip-owner = -1;
         if (root.menu != "") {
@@ -254,6 +262,8 @@ export component Tip is Box {
 // after a click.
 export component InfoTip is Box {
     given <string> text;
+    reader-role: tip;
+    reader-name: root.text;
     width: 14px;
     height: 14px;
     Image {
@@ -278,6 +288,8 @@ export component InfoTip is Box {
 export component Link is UiText {
     given <string> address;              // https:, http: or mailto:
     callback clicked();
+    reader-role: link;
+    reader-press => { root.act(); }
     font-size: 13px;
     color: Theme.accent;
     Box {
@@ -306,6 +318,10 @@ export component Switch is Box {
     shared <bool> checked;
     given <bool> enabled: true;
     callback toggled(bool);
+    reader-role: switch;
+    reader-checked: root.checked;
+    reader-enabled: root.enabled;
+    reader-press => { root.act(); }
     width: 50px;
     height: 34px;
     opacity: root.enabled ? 1 : 0.5;
@@ -354,6 +370,10 @@ export component CheckBox is Box {
     given <bool> enabled: true;
     given <string> text;
     callback toggled(bool);
+    reader-role: checkbox;
+    reader-checked: root.checked;
+    reader-enabled: root.enabled;
+    reader-press => { root.act(); }
     height: max(18px, label.font-line) + 12px;
     wanted-width: 40px + TextMetrics.width(root.text, 13px, 400) + 1px;
     min-width: 34px;
@@ -415,6 +435,10 @@ export component ComboBox is Box {
     given <length> preferred: 120px;
     given <bool> enabled: true;
     callback activated(string);
+    reader-role: choice;
+    reader-open: popup.is-shown;
+    reader-enabled: root.enabled;
+    reader-press => { popup.show(); }
     width: root.preferred;
     height: Theme.compact ? 28px : Theme.spacious ? 38px : 34px;
     roundness: Theme.radius <= 2px ? Theme.radius-small : min(self.height / 2, Theme.radius);
@@ -425,6 +449,7 @@ export component ComboBox is Box {
     border-color: Theme.border;
     own <length> row-h: Theme.compact ? 26px : Theme.spacious ? 36px : 32px;
     own <int> at: -1;                    // the place of the current one
+    own <int> hot: -1;                   // while it is open, the one the keyboard or the mouse is at
     for o[i] in root.options: UiText {
         own <bool> chosen: o.value == root.current;
         changed chosen => { if (self.chosen) { root.at = i; } }
@@ -458,11 +483,37 @@ export component ComboBox is Box {
         height: root.list-h;
         closes: click-outside;
         Box {
+            reader-role: list;
             roundness: Theme.radius;
             background: Theme.surface;
             border-width: 1px;
             border-color: Theme.border;
-            Mover {
+            Keys {
+                init => {
+                    root.hot = root.at;
+                    self.focus();
+                }
+                function go(to: int) {
+                    root.hot = clamp(to, 0, root.options.length - 1);
+                    // No further than what takes it into sight.
+                    mover.content-y = clamp(mover.content-y, -root.hot * root.row-h, mover.height - (root.hot + 1) * root.row-h);
+                }
+                key-typed(e) => {
+                    if (e.modifiers.control || e.modifiers.alt || e.modifiers.meta || root.options.length == 0) { return reject; }
+                    if (e.text == Key.Up) { self.go(root.hot - 1); return accept; }
+                    if (e.text == Key.Low) { self.go(root.hot + 1); return accept; }
+                    if (e.text == Key.Home || e.text == Key.PageUp) { self.go(0); return accept; }
+                    if (e.text == Key.End || e.text == Key.PageDown) { self.go(root.options.length - 1); return accept; }
+                    if (e.text == " " || e.text == Key.Return) {
+                        // As in a row: closing it ends this too.
+                        if (root.hot >= 0) { root.activated(root.options[root.hot].value); }
+                        popup.close();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            mover := Mover {
                 x: 6px;
                 y: 6px;
                 width: parent.width - 12px;
@@ -471,10 +522,20 @@ export component ComboBox is Box {
                 // Open at the current one.
                 content-y: -clamp(root.at * root.row-h - (self.height - root.row-h) / 2, 0px, max(0px, self.content-height - self.height));
                 for o[i] in root.options: Box {
+                    function pick() {
+                        // Answer first: closing the popup drops this row,
+                        // and nothing after close() runs.
+                        root.activated(o.value);
+                        popup.close();
+                    }
+                    reader-role: row;
+                    reader-selected: o.value == root.current;
+                    reader-current: root.hot == i;
+                    reader-press => { self.pick(); }
                     y: i * root.row-h;
                     height: root.row-h;
                     roundness: Theme.radius-small;
-                    background: row-area.under-mouse ? Theme.hover : transparent;
+                    background: root.hot == i ? Theme.hover : transparent;
                     UiText {
                         x: 6px;
                         y: round((root.row-h - self.font-line) / 2px) * 1px;
@@ -485,14 +546,11 @@ export component ComboBox is Box {
                         color: o.value == root.current ? Theme.accent : Theme.text;
                         overflow: cut-short;
                     }
-                    row-area := Touch {
+                    Touch {
                         cursor: pointer;
-                        // Answer first: closing the popup drops this row,
-                        // and nothing after close() runs.
-                        clicked => {
-                            root.activated(o.value);
-                            popup.close();
-                        }
+                        // (Not when the list moves under a mouse that is still.)
+                        mouse(e) => { if (e.kind == MouseKind.move) { root.hot = i; } }
+                        clicked => { parent.pick(); }
                     }
                 }
             }
@@ -517,10 +575,14 @@ export component Segmented is Across {
     given <[Opt]> options;
     given <string> current;
     callback picked(string);
+    reader-role: group;
     spacing: 6px;
     align: start;
     for o in root.options: Box {
         own <bool> active: o.value == root.current;
+        reader-role: radio;
+        reader-checked: self.active;
+        reader-press => { root.picked(o.value); }
         width: ceil(label.wanted-width / 1px) * 1px + 24px;
         height: 30px;
         roundness: Theme.radius-small;
@@ -604,6 +666,7 @@ export component NumberField is Box {
 // A field of one line. `text` is what it holds; `accepted` comes with Enter.
 export component TextField is Box {
     given <string> placeholder;
+    given <string> name: root.placeholder;  // what it is called, for a screen reader
     shared <string> text;
     given <bool> enabled: true;
     given <bool> valid: true;             // its outline warns when it is not
@@ -630,6 +693,7 @@ export component TextField is Box {
     }
     public function take-keys() { input.focus(); input.select-all(); }
     input := Input {
+        reader-name: root.name;
         x: 10px;
         width: parent.width - 20px;
         height: parent.height;
@@ -654,6 +718,7 @@ export component TextField is Box {
         init => { if (root.focus-on-create) { root.take-keys(); } }
     }
     if root.text == "": Text {
+        reader-role: none;
         x: 10px;
         width: parent.width - 20px;
         height: parent.height;
@@ -663,6 +728,168 @@ export component TextField is Box {
         align-down: center;
         overflow: cut-short;
     }
+}
+
+// A field of many lines: Enter begins another, long ones wrap, and what does
+// not fit scrolls. Ctrl+Enter is `accepted`.
+export component TextArea is Box {
+    given <string> placeholder;
+    given <string> name: root.placeholder;  // what it is called, for a screen reader
+    shared <string> text;
+    given <int> lines: 4;                 // how many it shows, until it is given a height
+    given <bool> enabled: true;
+    given <bool> read-only: false;        // it can be selected and copied
+    given <bool> valid: true;             // its outline warns when it is not
+    given <bool> focus-on-create: false;
+    given <string> font: Theme.font-family;
+    callback edited(string);
+    callback accepted(string);
+    callback cancelled();                 // Escape; the text stays
+    own <length> pad: Theme.compact ? 6px : 9px;
+    wanted-width: 320px;
+    min-width: 60px;
+    wanted-height: root.lines * line.font-line + 2 * root.pad;
+    min-height: line.font-line + 2 * root.pad;
+    roundness: Theme.radius-small;
+    opacity: root.enabled ? 1 : 0.5;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: !root.valid ? Theme.warn : input.has-keys ? Theme.accent : Theme.border;
+    // A click elsewhere in the window takes the keyboard away.
+    own <int> presses: Pointer.presses;
+    changed presses => {
+        if (input.has-keys && !root.has(Pointer.x, Pointer.y)) { input.unfocus(); }
+    }
+    pure function has(px: length, py: length) -> bool {
+        return px >= root.window-position.x && px < root.window-position.x + root.width
+            && py >= root.window-position.y && py < root.window-position.y + root.height;
+    }
+    public function take-keys() { input.focus(); }
+    // What scrolls stays this far from the outline.
+    pane := ScrollPane {
+        x: 1px;
+        y: 4px;
+        width: root.width - 2px;
+        height: root.height - 8px;
+        content-height: max(self.height, input.wanted-height + 2 * input.y);
+        // All of it takes the click, also under the last line.
+        input := Input {
+            reader-name: root.name;
+            x: 9px;
+            y: root.pad - 4px;
+            width: pane.width - 20px;
+            height: pane.content-height - self.y;
+            enabled: root.enabled;
+            read-only: root.read-only;
+            one-line: false;
+            wrap: words;
+            font-family: root.font;
+            font-size: Theme.font-body;
+            color: Theme.text;
+            selected-background: Theme.accent;
+            selected-color: Theme.on-accent;
+            text <-> root.text;
+            edited => { root.edited(self.text); }
+            key-typed(e) => {
+                if (e.text == Key.Escape) {
+                    self.unfocus();
+                    root.cancelled();
+                    return accept;
+                }
+                if (e.text == Key.Return && e.modifiers.control) {
+                    root.accepted(self.text);
+                    return accept;
+                }
+                reject
+            }
+            init => { if (root.focus-on-create) { root.take-keys(); } }
+        }
+    }
+    line := UiText {
+        reader-role: none;
+        x: 10px;
+        y: root.pad;
+        width: root.width - 20px;
+        text: root.placeholder;
+        visible: root.text == "";
+        font-family: root.font;
+        font-size: Theme.font-body;
+        color: Theme.text-faint;
+        overflow: cut-short;
+    }
+    OverlayScrollBar {
+        x: root.width - 11px;
+        y: 1px;
+        width: 10px;
+        height: root.height - 2px;
+        position: -pane.content-y;
+        page: pane.height;
+        range: max(0px, pane.content-height - pane.height);
+        visible: pane.content-height > pane.height;
+        scroll-to(y) => { pane.content-y = -clamp(y, 0px, max(0px, pane.content-height - pane.height)); }
+    }
+}
+
+// The keys of a shortcut: a click, and the next ones pressed are the new
+// ones. Escape leaves it as it was, Backspace leaves it without any.
+export component KeysField is Box {
+    given <string> keys;                  // as they are read ("Ctrl + Alt + N")
+    given <string> name;                  // of what, for a screen reader
+    given <bool> enabled: true;
+    given <bool> outside;                 // it is the desktop who asks for them
+    callback picked(string);              // "Ctrl+Alt+N", or "" for none
+    callback choose-outside();
+    own <bool> choosing: typed.has-keys;
+    changed choosing => { Prefs.choosing-keys(self.choosing); }
+    reader-role: button;
+    reader-name: root.name;
+    reader-about: root.keys;
+    reader-enabled: root.enabled;
+    reader-press => { root.start(); }
+    function start() {
+        if (root.outside) { root.choose-outside(); } else { typed.focus(); }
+    }
+    height: Theme.compact ? 28px : 34px;
+    wanted-width: 200px;
+    min-width: 120px;
+    roundness: Theme.radius-small;
+    opacity: root.enabled ? 1 : 0.5;
+    background: area.under-mouse && !root.choosing ? Theme.hover : Theme.surface-hi;
+    border-width: 1px;
+    border-color: root.choosing ? Theme.accent : Theme.border;
+    own <int> presses: Pointer.presses;
+    changed presses => { if (root.choosing && !area.under-mouse) { typed.unfocus(); } }
+    typed := Keys {
+        tab-focuses: false;
+        click-focuses: false;
+        key-typed(e) => {
+            if (e.text == Key.Escape || e.text == Key.Tab) { self.unfocus(); return accept; }
+            if (e.text == Key.Backspace) { self.unfocus(); root.picked(""); return accept; }
+            if (Prefs.typed-keys(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta) != "") {
+                self.unfocus();
+                root.picked(Prefs.typed-keys(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta));
+            }
+            accept
+        }
+    }
+    UiText {
+        reader-role: none;
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.choosing ? @say("Kit" => "Press the keys…") : root.keys != "" ? root.keys : @say("Kit" => "None");
+        font-size: Theme.font-body;
+        color: root.choosing ? Theme.text-dim : root.keys != "" ? Theme.text : Theme.text-faint;
+        align-across: center;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.start(); }
+    }
+    KeyRing { enabled: root.enabled && !root.choosing; pressed => { root.start(); } }
 }
 
 // A rounded field, the magnifier inside it,
@@ -700,6 +927,7 @@ export component SearchField is Box {
         recolor: Theme.text-faint;
     }
     input := Input {
+        reader-name: root.placeholder;
         x: 34px;
         width: parent.width - 34px - (root.text != "" ? 30px : 12px);
         align-down: center;
@@ -722,6 +950,7 @@ export component SearchField is Box {
         }
     }
     if root.text == "": Text {
+        reader-role: none;
         x: 34px;
         text: root.placeholder;
         font-size: Theme.font-body;
@@ -733,6 +962,7 @@ export component SearchField is Box {
     }
     if root.text != "": IconButton {
         x: parent.width - self.width - 4px;
+        reader-name: @say("Kit" => "Clear");
         icon: Icons.close;
         icon-size: 12px;
         clicked => {
@@ -862,6 +1092,16 @@ export component Slider is Box {
     callback released(float);
     shown <bool> dragging: area.pressed;
     // Where the pointer put it, shown until `value` follows (-1: none).
+    reader-role: slider;
+    reader-now: root.value;
+    reader-least: root.from;
+    reader-most: root.to;
+    reader-step: root.nudge;
+    reader-enabled: root.enabled;
+    reader-move-to(v) => {
+        root.moved(root.stepped(v));
+        root.released(root.stepped(v));
+    }
     own <float> held: -1;
     own <float> place: clamp((root.value - root.from) / max(0.000001, root.to - root.from), 0, 1);
     own <float> shown: root.held >= 0 ? root.held : root.place;
@@ -928,6 +1168,8 @@ export component Slider is Box {
 // that comes and goes.
 export component ProgressBar is Box {
     given <float> value: 0;
+    reader-role: progress;
+    reader-now: root.value;
     own <float> shown: clamp(root.value, 0, 1);
     own <bool> unknown: root.value < 0;
     own <float> turn-of: 0;
@@ -955,6 +1197,8 @@ export component Spinner is Box {
     given <length> size: 18px;
     given <color> tint: Theme.text-dim;
     given <bool> running: true;
+    reader-role: root.running ? Role.progress : Role.none;
+    reader-now: -1;
     own <int> tick: 0;
     width: root.size;
     height: root.size;
@@ -1013,6 +1257,8 @@ export component Card is Box {
     given <image> icon;
     given <bool> has-icon: true;
     given <string> subtitle;
+    reader-role: group;
+    reader-name: root.title;
     background: Theme.surface;
     roundness: Theme.radius;
     border-width: 1px;
@@ -1036,6 +1282,7 @@ export component Card is Box {
                 align: center;
                 grow-across: 1;
                 UiText {
+                    reader-role: heading;
                     text: root.title;
                     font-size: 15px;
                     font-weight: 600;
@@ -1063,6 +1310,9 @@ export component Row is Box {
     given <string> description;
     given <string> details;
     given <bool> dimmed: false;
+    reader-role: group;
+    reader-name: root.title;
+    reader-about: root.description != "" ? root.description : root.details;
     opacity: root.dimmed ? 0.5 : 1;
     // A grid row as tall as the taller side; the
     // text between two stretches (the odd pixel goes to the one
@@ -1136,6 +1386,7 @@ export component TabStrip is Box {
     given <[TabItem]> tabs;
     given <string> current;
     callback picked(string);
+    reader-role: tabs;
     height: 42px;
     roundness: Theme.radius-small + 4px;
     background: Theme.surface;
@@ -1148,6 +1399,9 @@ export component TabStrip is Box {
     own <bool> show-icons: root.button-w >= root.longest + 40px;
     for tab[i] in root.tabs: Box {
         own <bool> active: tab.id == root.current;
+        reader-role: tab;
+        reader-selected: self.active;
+        reader-press => { root.picked(tab.id); }
         own <length> full: TextMetrics.width(tab.text, 13px, 600);
         changed full => { root.longest = max(root.longest, self.full); }
         init => { root.longest = max(root.longest, self.full); }
@@ -1207,7 +1461,6 @@ export component ScrollPane is Mover {
 // compiler knows it, and by these properties it places the rows.)
 export component LongList is ScrollPane {
     reader-role: list;
-    reader-orientation: vertical;
 }
 
 // The bar over whatever scrolls: a thumb at the right edge while it scrolls

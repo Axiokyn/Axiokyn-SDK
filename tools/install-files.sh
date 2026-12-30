@@ -29,9 +29,9 @@ for f in LICENSE THIRD-PARTY.md; do
     [ -f "$from" ] || from="$sdk/$f"
     install -Dm644 "$from" "$docs/$f"
 done
-crates="$app/licenses"
-[ -d "$crates" ] || crates="$sdk/licenses"
-for f in "$crates"/*; do install -Dm644 "$f" "$docs/licenses/$(basename "$f")"; done
+for f in "$sdk"/licenses/* "$app"/licenses/*; do
+    if [ -f "$f" ]; then install -Dm644 "$f" "$docs/licenses/$(basename "$f")"; fi
+done
 for font in "$sdk"/crates/kit/fonts/*/; do
     if [ -f "$font/OFL.txt" ]; then install -Dm644 "$font/OFL.txt" "$docs/fonts/$(basename "$font")/OFL.txt"; fi
 done

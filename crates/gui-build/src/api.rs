@@ -144,6 +144,9 @@ pub fn generate(e: &mut Encoder) -> String {
         members(&mut out, e, &mut all, g.node);
         writeln!(out, "}}").unwrap();
     }
+    for t in d.types.iter().filter(|t| seen(t)) {
+        rust(t, &mut all);
+    }
     let mut types = String::new();
     for (n, fields) in &all.clone() {
         writeln!(types, "#[derive(Clone, PartialEq, Default, Debug)]\npub struct {n} {{").unwrap();

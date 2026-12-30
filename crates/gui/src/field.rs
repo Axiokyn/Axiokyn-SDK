@@ -11,10 +11,10 @@ use crate::text::{self, Marks, Text};
 use crate::tree::Tree;
 use crate::value::{SharedText, Value};
 use crate::window::Window;
+use axiokyn_base::unicode::{is_grapheme_start, next_grapheme, previous_grapheme, words};
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
-use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 /// Where what is copied goes.
 pub trait Clipboard {
@@ -47,6 +47,11 @@ pub fn forget_clipboard() {
 }
 fn clipboard() -> Rc<dyn Clipboard> {
     CLIPBOARD.with(|c| c.borrow().clone())
+}
+
+/// `text` is copied, as if it had been chosen in a field.
+pub fn copy(text: &str) {
+    clipboard().set_text(false, text);
 }
 
 /// Something that was written or deleted.
@@ -129,22 +134,18 @@ impl Field {
 /// The end of the letter a byte is in, or itself between two of them.
 fn whole_letter(text: &str, at: usize) -> usize {
     let at = text.ceil_char_boundary(at.min(text.len()));
-    let mut c = GraphemeCursor::new(at, text.len(), true);
-    match c.is_boundary(text, 0) {
-        Ok(true) => at,
-        _ => c.next_boundary(text, 0).ok().flatten().unwrap_or(text.len()),
-    }
+    text[at..].char_indices().map(|c| at + c.0).find(|i| is_grapheme_start(text, *i)).unwrap_or(text.len())
 }
 
 fn next_word(text: &str, from: usize) -> usize {
-    let mut all = text.unicode_word_indices();
+    let mut all = words(text);
     all.find(|(i, w)| i + w.len() >= from).map_or(text.len(), |(i, w)| i + w.len())
 }
 fn previous_word(text: &str, from: usize) -> usize {
-    text.unicode_word_indices().take_while(|(i, _)| *i <= from).last().map_or(0, |(i, _)| i)
+    words(text).take_while(|(i, _)| *i <= from).last().map_or(0, |(i, _)| i)
 }
 fn word_at(text: &str, at: usize) -> Range<usize> {
-    let mut all = text.unicode_word_indices().map(|(i, w)| i..i + w.len());
+    let mut all = words(text).map(|(i, w)| i..i + w.len());
     match all.find(|w| w.end >= at) {
         Some(w) if w.start <= at => w,
         _ => previous_word(text, at)..next_word(text, at),
@@ -168,6 +169,8 @@ enum Way {
     PreviousChar,
     Down,
     Up,
+    PageDown,
+    PageUp,
     LineStart,
     LineEnd,
     ParagraphStart,
@@ -203,6 +206,8 @@ fn order(k: &Key) -> Option<Order> {
         key::RIGHT => Go(Way::Next),
         key::UP => Go(Way::Up),
         key::DOWN => Go(Way::Down),
+        key::PAGE_UP => Go(Way::PageUp),
+        key::PAGE_DOWN => Go(Way::PageDown),
         key::HOME => Go(Way::LineStart),
         key::END => Go(Way::LineEnd),
         key::BACKSPACE => Delete(Way::PreviousChar),
@@ -329,7 +334,6 @@ impl Here<'_> {
         if text.is_empty() {
             return;
         }
-        let mut letters = GraphemeCursor::new(cursor, text.len(), true);
         let alone = selected.is_empty() || select;
         let seen = |x: f32, dy: f32| {
             let c = self.caret();
@@ -338,15 +342,18 @@ impl Here<'_> {
         let line = || text::letter_size(&self.i.tree.style(self.i.node), ' ')[1];
         let here = |at: usize| (at, false);
         let (at, above) = match way {
-            Way::Next if alone => here(letters.next_boundary(&text, 0).ok().flatten().unwrap_or(text.len())),
+            Way::Next if alone => here(next_grapheme(&text, cursor).unwrap_or(text.len())),
             Way::Next => here(selected.end),
-            Way::Previous if alone => here(letters.prev_boundary(&text, 0).ok().flatten().unwrap_or(0)),
+            Way::Previous if alone => here(previous_grapheme(&text, cursor).unwrap_or(0)),
             Way::Previous => here(selected.start),
             Way::PreviousChar => here(text[..cursor].char_indices().next_back().map_or(0, |c| c.0)),
             Way::NextWord => here(next_word(&text, cursor + 1)),
             Way::PreviousWord => here(previous_word(&text, cursor.saturating_sub(1))),
             Way::Down => seen(column, line()),
             Way::Up => seen(column, -line()),
+            // One line of what was seen stays in sight.
+            Way::PageDown => seen(column, (scroll::page(self.i) - line()).max(line())),
+            Way::PageUp => seen(column, -(scroll::page(self.i) - line()).max(line())),
             Way::LineStart => seen(0.0, 0.0),
             Way::LineEnd => seen(f32::MAX, 0.0),
             Way::ParagraphStart => here(previous_break(&text, cursor.saturating_sub(1))),
@@ -357,7 +364,7 @@ impl Here<'_> {
         if !select {
             self.with(|f| f.anchor = at);
         }
-        self.go(at, above, matches!(way, Way::Up | Way::Down), tell);
+        self.go(at, above, matches!(way, Way::Up | Way::Down | Way::PageUp | Way::PageDown), tell);
         self.show_caret();
     }
 
@@ -535,7 +542,10 @@ pub fn key(w: &Rc<Window>, i: &Item, k: &Key) -> bool {
         return true;
     }
     let fixed = h.flag(prop::READ_ONLY);
+    let one = h.flag(prop::SINGLE_LINE);
     match order(k) {
+        // They are for whatever moves around a text of one line.
+        Some(Order::Go(Way::PageUp | Way::PageDown)) if one => return false,
         Some(Order::Go(way)) => {
             h.walk(way, k.modifiers.shift, true);
             return true;
@@ -550,7 +560,7 @@ pub fn key(w: &Rc<Window>, i: &Item, k: &Key) -> bool {
         }
         None => {}
     }
-    if k.first == key::RETURN && !fixed && h.flag(prop::SINGLE_LINE) {
+    if k.first == key::RETURN && !fixed && one {
         h.call(prop::ACCEPTED, &[]);
         return true;
     }

@@ -1,25 +1,25 @@
 //! Texts: which font, how big they are, where each letter goes, and letters
 //! turned into pixels.
 //!
-//! Parley chooses the letters and cuts the lines. What is decided here: which
-//! lines are seen, where the three dots go, and how letters are painted.
+//! `fonts` chooses the font of each letter and `lines` cuts the paragraphs. What
+//! is decided here: which lines are seen, where the three dots go, and how
+//! letters are painted.
+
+mod fonts;
+mod lines;
+#[cfg(test)]
+mod tests;
 
 use crate::draw::{self, Key, Paint, Rect, Shape, Sheet, Stencil, Texture};
 use crate::image::PixelRgba;
-use crate::unit;
 use crate::value::{Color, SharedText};
-use parley::editing::{Cursor, Selection};
-use parley::fontique::{self, Blob, GenericFamily, QueryFamily};
-use parley::style::{FontFamily, FontFamilyName, LineHeight, OverflowWrap, TextWrapMode, WordBreak};
-use parley::{Affinity, AlignmentOptions, FontData, PositionedLayoutItem, StyleProperty};
-use skrifa::MetadataProvider;
-use skrifa::instance::Size;
+use axiokyn_base::font::{Look as Brushed, Pixels};
+use lines::{Line, Look, Paragraph, Shown};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::num::NonZeroU16;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// When nobody says the size.
 pub const DEFAULT_SIZE: f32 = 12.0;
@@ -51,25 +51,6 @@ pub enum Side {
     Start,
     Center,
     End,
-}
-
-/// A font chosen for a family and a weight.
-struct Found {
-    font: fontique::QueryFont,
-    /// The height of a line for a size of 1.
-    line: Option<f32>,
-}
-
-/// A font at a size, ready to paint its letters.
-struct Face {
-    font: FontData,
-    key: swash::CacheKey,
-    offset: u32,
-    size: f32,
-    coords: Box<[i16]>,
-    skew: Option<f32>,
-    /// Some letters have colours of their own.
-    colored: bool,
 }
 
 /// The pixels of a letter.
@@ -108,28 +89,26 @@ const KEPT: usize = 1 << 20;
 /// Places a letter can start at in a pixel.
 const PLACES: i32 = 4;
 
-struct Fonts {
-    context: parley::FontContext,
-    layouts: parley::LayoutContext<()>,
-    found: HashMap<(SharedText, i32), Option<Found>>,
-    faces: Vec<Face>,
+struct Letters {
+    fonts: fonts::Fonts,
+    /// A font at a size: each one has its own pixels.
+    faces: Vec<(u32, f32)>,
     glyphs: HashMap<GlyphKey, Glyph>,
     bytes: usize,
     frame: u32,
-    scaler: swash::scale::ScaleContext,
 }
 
 thread_local! {
-    static FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) };
+    static LETTERS: RefCell<Option<Letters>> = const { RefCell::new(None) };
 }
 
-fn with<R>(f: impl FnOnce(&mut Fonts) -> R) -> R {
-    FONTS.with(|c| f(c.borrow_mut().get_or_insert_with(Fonts::new)))
+fn with<R>(f: impl FnOnce(&mut Letters) -> R) -> R {
+    LETTERS.with(|c| f(c.borrow_mut().get_or_insert_with(|| Letters::new(fonts::Fonts::new()))))
 }
 
 /// What the letters used from now on are for: the ones of two frames ago can go.
 pub fn begin_frame() {
-    FONTS.with(|f| {
+    LETTERS.with(|f| {
         let Some(f) = &mut *f.borrow_mut() else { return };
         f.frame = f.frame.wrapping_add(1);
         if f.bytes > KEPT {
@@ -140,126 +119,48 @@ pub fn begin_frame() {
     })
 }
 
-const FAMILIES: [GenericFamily; 2] = [GenericFamily::SystemUi, GenericFamily::SansSerif];
-
-impl Fonts {
-    fn new() -> Self {
-        let mut context = parley::FontContext::new();
-        for &r in &unit::unit().unit.fonts {
-            context.collection.register_fonts(Blob::new(Arc::new(unit::resource(r))), None);
-        }
-        Self {
-            context,
-            layouts: parley::LayoutContext::new(),
-            found: HashMap::new(),
-            faces: Vec::new(),
-            glyphs: HashMap::new(),
-            bytes: 0,
-            frame: 0,
-            scaler: swash::scale::ScaleContext::new(),
-        }
+impl Letters {
+    fn new(fonts: fonts::Fonts) -> Self {
+        Self { fonts, faces: Vec::new(), glyphs: HashMap::new(), bytes: 0, frame: 0 }
     }
 
-    fn find(&mut self, s: &Style) -> Option<&Found> {
-        let context = &mut self.context;
-        self.found
-            .entry((s.family.clone(), s.weight))
-            .or_insert_with(|| {
-                let mut query = context.collection.query(&mut context.source_cache);
-                let named = (!s.family.is_empty()).then(|| QueryFamily::from(s.family.as_str()));
-                query.set_families(named.into_iter().chain(FAMILIES.map(QueryFamily::Generic)));
-                query.set_attributes(fontique::Attributes {
-                    weight: match s.weight {
-                        0 => Default::default(),
-                        w => fontique::FontWeight::new(w as f32),
-                    },
-                    ..Default::default()
-                });
-                let mut font = None;
-                query.matches_with(|f| {
-                    font = Some(f.clone());
-                    fontique::QueryStatus::Stop
-                });
-                let font = font?;
-                let face = skrifa::FontRef::from_index(font.blob.data(), font.index).ok()?;
-                let place = face.axes().location(font.synthesis.variation_settings());
-                let m = face.metrics(Size::unscaled(), &place);
-                let em = m.units_per_em as f32;
-                let line = (em > 0.0).then(|| (m.ascent - m.descent + m.leading) / em);
-                Some(Found { font, line })
-            })
-            .as_ref()
+    /// `None` if there are no fonts.
+    fn look(&mut self, s: &Style, scale: f32) -> Option<Look> {
+        let family = self.fonts.family(&s.family, s.weight)?;
+        Some(Look { family, size: s.size * scale, spacing: s.spacing * scale })
     }
 
-    /// The height of a line for a size of 1.
-    fn line_ratio(&mut self, s: &Style) -> Option<f32> {
-        Some(self.find(s)?.line? * s.line.unwrap_or(1.0))
+    /// The font most letters of a style have.
+    fn find(&mut self, s: &Style) -> Option<&fonts::Face> {
+        let family = self.fonts.family(&s.family, s.weight)?;
+        Some(&self.fonts.faces[self.fonts.usual(family) as usize])
     }
 
-    /// `whole_words`: never cut in the middle of one, not even if it does not fit.
-    fn shape(&mut self, s: &Style, wrap: Wrap, whole_words: bool, scale: f32, text: &str) -> parley::Layout<()> {
-        let ratio = self.line_ratio(s);
-        let mut b = self.layouts.ranged_builder(&mut self.context, text, scale, false);
-        if let Some(r) = ratio {
-            b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(r)));
-        }
-        let generic = FAMILIES.map(FontFamilyName::Generic);
-        let mut families = Vec::with_capacity(3);
-        if !s.family.is_empty() {
-            families.push(FontFamilyName::named(s.family.as_str()));
-        }
-        families.extend(generic);
-        b.push_default(FontFamily::List(families.into()));
-        if s.weight != 0 {
-            b.push_default(StyleProperty::FontWeight(parley::style::FontWeight::new(s.weight as f32)));
-        }
-        b.push_default(StyleProperty::LetterSpacing(s.spacing));
-        b.push_default(StyleProperty::FontSize(s.size));
-        b.push_default(StyleProperty::WordBreak(match wrap {
-            Wrap::No => WordBreak::KeepAll,
-            Wrap::Word => WordBreak::Normal,
-            Wrap::Char => WordBreak::BreakAll,
-        }));
-        b.push_default(StyleProperty::OverflowWrap(match wrap {
-            Wrap::Word | Wrap::Char if !whole_words => OverflowWrap::Anywhere,
-            _ => OverflowWrap::Normal,
-        }));
-        if wrap == Wrap::No {
-            b.push_default(StyleProperty::TextWrapMode(TextWrapMode::NoWrap));
-        }
-        b.build(text)
+    /// The measures of its lines for a size of 1: how far they go up and down
+    /// from where the letters stand, what is between them, and all of it for a
+    /// text of this style.
+    fn line(&mut self, s: &Style) -> Option<[f32; 4]> {
+        let f = self.find(s)?;
+        let m = f.measures();
+        let [up, down, between] = [m.ascent, -m.descent, m.leading].map(|v| v / f.font.units as f32);
+        Some([up, down, between, (up + down + between) * s.line.unwrap_or(1.0)])
     }
 
     /// The number of a font at a size.
-    fn face(&mut self, font: &FontData, size: f32, coords: &[i16], skew: Option<f32>) -> u32 {
-        let same = |f: &Face| f.font.data.id() == font.data.id() && f.font.index == font.index;
-        let found = self.faces.iter().position(|f| same(f) && f.size == size && *f.coords == *coords && f.skew == skew);
-        if let Some(i) = found {
-            return i as u32;
-        }
-        let (key, offset, colored) = match self.faces.iter().find(|f| same(f)) {
-            Some(f) => (f.key, f.offset, f.colored),
-            None => match swash::FontRef::from_index(font.data.data(), font.index as usize) {
-                Some(f) => (f.key, f.offset, f.table(swash::tag_from_bytes(b"COLR")).is_some()),
-                None => (swash::CacheKey::new(), u32::MAX, false),
-            },
-        };
-        self.faces.push(Face { font: font.clone(), key, offset, size, coords: coords.into(), skew, colored });
-        self.faces.len() as u32 - 1
+    fn face(&mut self, font: u32, size: f32) -> u32 {
+        let i = self.faces.iter().position(|f| *f == (font, size)).unwrap_or_else(|| {
+            self.faces.push((font, size));
+            self.faces.len() - 1
+        });
+        i as u32
     }
 
     fn glyph(&mut self, face: u32, id: NonZeroU16, place: u8, color: Color) -> (Key, &Glyph) {
-        let f = &self.faces[face as usize];
+        let (font, size) = self.faces[face as usize];
+        let f = &self.fonts.faces[font as usize];
         let rgb = if f.colored { color.bits() & 0xff_ffff } else { 0 };
         let g = self.glyphs.entry((face, id, place, rgb)).or_insert_with(|| {
-            let g = paint_glyph(&mut self.scaler, f, id, place, rgb).unwrap_or(Glyph {
-                left: 0,
-                top: 0,
-                width: 0,
-                height: 0,
-                pixels: Ink::None,
-                used: 0,
-            });
+            let g = paint_glyph(f, size, id, place, rgb);
             self.bytes += g.bytes();
             g
         });
@@ -268,49 +169,52 @@ impl Fonts {
     }
 }
 
-fn paint_glyph(
-    context: &mut swash::scale::ScaleContext,
-    f: &Face,
-    id: NonZeroU16,
-    place: u8,
-    rgb: u32,
-) -> Option<Glyph> {
-    use swash::scale::{Render, Source, StrikeWith, image::Content};
-    if f.offset == u32::MAX {
-        return None;
-    }
-    let font = swash::FontRef { data: f.font.data.data(), offset: f.offset, key: f.key };
-    let mut scaler = context.builder(font).size(f.size).normalized_coords(&*f.coords).build();
-    let mut render = Render::new(&[Source::ColorOutline(0), Source::ColorBitmap(StrikeWith::BestFit), Source::Outline]);
-    render
-        .format(zeno::Format::Alpha)
-        .offset(zeno::Vector::new(place as f32 / PLACES as f32, 0.0))
-        .transform(f.skew.map(|d| zeno::Transform::skew(zeno::Angle::from_degrees(d), zeno::Angle::ZERO)))
-        .default_color([(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255]);
-    let image = render.render(&mut scaler, id.get())?;
-    let p = image.placement;
-    let pixels = match image.content {
-        Content::Color => {
-            let mut all: Vec<PixelRgba> = bytemuck::pod_collect_to_vec(&image.data);
-            if matches!(image.source, Source::ColorBitmap(_)) {
-                for p in &mut all {
-                    let by = |c: u8| ((c as u16 * p.a as u16 + 127) / 255) as u8;
-                    *p = PixelRgba::new(by(p.r), by(p.g), by(p.b), p.a);
-                }
-            }
-            Ink::Colors(all.into())
-        }
-        _ => Ink::Mask(image.data.into()),
+fn paint_glyph(f: &fonts::Face, size: f32, id: NonZeroU16, place: u8, rgb: u32) -> Glyph {
+    let look = Brushed {
+        size,
+        away: place as f32 / PLACES as f32,
+        lean: 0.0,
+        place: &f.place,
+        colour: [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8],
     };
-    Some(Glyph { left: p.left, top: p.top, width: p.width as i32, height: p.height as i32, pixels, used: 0 })
+    let Some(d) = f.font.draw(id.get(), &look) else {
+        return Glyph { left: 0, top: 0, width: 0, height: 0, pixels: Ink::None, used: 0 };
+    };
+    let pixels = match d.pixels {
+        Pixels::Mask(m) => Ink::Mask(m.into()),
+        Pixels::Colours(all) => Ink::Colors(all.iter().map(|&[r, g, b, a]| PixelRgba { r, g, b, a }).collect()),
+    };
+    Glyph { left: d.at[0], top: d.at[1], width: d.width as i32, height: d.height as i32, pixels, used: 0 }
 }
 
-struct Paragraph {
-    range: Range<usize>,
-    y: f32,
-    layout: parley::Layout<()>,
-    /// Where the control characters are: they are not painted.
-    controls: Box<[usize]>,
+/// How tall the lines of a text are, in pixels: all of them are the same.
+#[derive(Clone, Copy, Default)]
+struct Rows {
+    height: f32,
+    /// From the top of a line to where its letters stand.
+    base: f32,
+    /// What the caret and the selection take, from the top of a line.
+    from: f32,
+    to: f32,
+}
+
+impl Rows {
+    fn new(letters: &mut Letters, s: &Style, scale: f32) -> Self {
+        let Some(line) = letters.line(s) else { return Self::default() };
+        let [up, down, between, whole] = line.map(|v| v * s.size * scale);
+        let round = |v: f32| (v / scale).round() * scale;
+        // With a bit less, what is in the middle of two pixels always goes to
+        // the same one.
+        let (above, below) = (round(up), round(down) - 0.0005 * scale);
+        let height = whole - (up + down + between) + above + below + between;
+        let base = above + (height - above - below) / 2.0;
+        Self { height, base, from: (base - above).min(0.0), to: (base + below).max(height) }
+    }
+
+    /// The top of a line of a paragraph.
+    fn top(&self, line: usize) -> f32 {
+        (line as f64 * self.height as f64) as f32
+    }
 }
 
 /// Where the lines were cut, and for what. In pixels.
@@ -323,9 +227,9 @@ struct Lines {
 
 /// The three dots of a text that does not fit.
 struct Dots {
-    id: u32,
+    id: u16,
     advance: f32,
-    font: FontData,
+    font: u32,
 }
 
 /// The place a text is given, and what is done with the one that does not fit.
@@ -353,6 +257,7 @@ pub struct Text {
     style: Style,
     wrap: Wrap,
     scale: f32,
+    rows: Rows,
     paragraphs: Vec<Paragraph>,
     lines: Option<Lines>,
     /// Its size without a width.
@@ -384,8 +289,6 @@ impl PartialEq for Placed {
 struct Run {
     face: u32,
     letters: Range<u32>,
-    /// The top of its paragraph.
-    top: f32,
     selected: bool,
     /// Only from one place to another.
     part: Option<[f32; 2]>,
@@ -397,25 +300,29 @@ struct At {
     y: f32,
 }
 
+/// The bytes of each one, without what ends it.
 fn paragraphs(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
-    let mut start = 0;
-    text.split('\n').map(move |p| {
-        let from = start;
-        start += p.len() + 1;
-        from..from + p.strip_suffix('\r').unwrap_or(p).len()
+    let mut next = Some(0);
+    std::iter::from_fn(move || {
+        let from = next?;
+        let rest = &text[from..];
+        let end = rest.find(['\n', '\r', '\u{2028}', '\u{2029}']);
+        next = end.map(|e| match rest.as_bytes()[e] {
+            b'\r' if rest[e..].starts_with("\r\n") => from + e + 2,
+            b'\n' | b'\r' => from + e + 1,
+            _ => from + e + 3,
+        });
+        Some(from..from + end.unwrap_or(rest.len()))
     })
 }
 
 /// The size of a letter, and of a line of this text.
 pub fn letter_size(s: &Style, c: char) -> [f32; 2] {
     with(|f| {
-        let font = &f.find(s)?.font;
-        let id = font.charmap()?.map(c)?;
-        let face = skrifa::FontRef::from_index(font.blob.data(), font.index).ok()?;
-        let place = face.axes().location(font.synthesis.variation_settings());
-        let width = face.glyph_metrics(Size::new(s.size), &place).advance_width(id.into())?;
-        let m = face.metrics(Size::new(s.size), &place);
-        Some([width, (m.ascent - m.descent) * s.line.unwrap_or(1.0)])
+        let f = f.find(s)?;
+        let (m, by) = (f.measures(), s.size / f.font.units as f32);
+        let width = f.font.width_at(f.font.glyph(c)?, &f.place) * by;
+        Some([width, (m.ascent - m.descent) * by * s.line.unwrap_or(1.0)])
     })
     .unwrap_or_default()
 }
@@ -423,19 +330,16 @@ pub fn letter_size(s: &Style, c: char) -> [f32; 2] {
 /// Ascent, height of the capitals, descent and height of an x.
 pub fn metrics(s: &Style) -> [f32; 4] {
     with(|f| {
-        let font = &f.find(s)?.font;
-        let face = skrifa::FontRef::from_index(font.blob.data(), font.index).ok()?;
-        let place = face.axes().location(font.synthesis.variation_settings());
-        let m = face.metrics(Size::unscaled(), &place);
-        let all = [m.ascent, m.cap_height.unwrap_or_default(), m.descent, m.x_height.unwrap_or_default()];
-        Some(all.map(|v| v * s.size / m.units_per_em as f32))
+        let f = f.find(s)?;
+        let m = f.measures();
+        Some([m.ascent, m.capital, m.descent, m.small].map(|v| v * s.size / f.font.units as f32))
     })
     .unwrap_or_default()
 }
 
 /// The height of a text that is only a line.
 pub fn line_height(s: &Style) -> Option<f32> {
-    with(|f| f.line_ratio(s)).map(|r| s.size * r)
+    with(|f| f.line(s)).map(|l| s.size * l[3])
 }
 
 fn fits(bottom: f32, height: f32) -> bool {
@@ -444,20 +348,13 @@ fn fits(bottom: f32, height: f32) -> bool {
 
 impl Text {
     pub fn new(text: SharedText, style: Style, wrap: Wrap, scale: f32) -> Self {
-        let paragraphs = with(|f| {
-            paragraphs(&text)
-                .map(|range| {
-                    let part = &text[range.clone()];
-                    Paragraph {
-                        y: 0.0,
-                        layout: f.shape(&style, wrap, false, scale, part),
-                        controls: part.char_indices().filter(|c| c.1.is_control()).map(|c| c.0).collect(),
-                        range,
-                    }
-                })
-                .collect()
+        let (rows, paragraphs) = with(|f| {
+            let rows = Rows::new(f, &style, scale);
+            let Some(look) = f.look(&style, scale) else { return (rows, Vec::new()) };
+            let shape = |range| Paragraph::new(&mut f.fonts, &text, range, &look, wrap);
+            (rows, paragraphs(&text).map(shape).collect())
         });
-        Self { text, style, wrap, scale, paragraphs, lines: None, natural: None, widths: None, placed: None }
+        Self { text, style, wrap, scale, rows, paragraphs, lines: None, natural: None, widths: None, placed: None }
     }
 
     pub fn is(&self, text: &SharedText, style: &Style, wrap: Wrap, scale: f32) -> bool {
@@ -482,12 +379,9 @@ impl Text {
         if let Some(w) = self.widths {
             return w;
         }
-        let style = Style { line: None, ..self.style.clone() };
-        let [min, max] = with(|f| {
-            paragraphs(&self.text).fold([0.0f32; 2], |[min, max], range| {
-                let w = f.shape(&style, Wrap::Word, true, self.scale, &self.text[range]).calculate_content_widths();
-                [min.max(w.min), max.max(w.max)]
-            })
+        let [min, max] = self.paragraphs.iter().fold([0.0f32; 2], |[min, max], p| {
+            let w = p.widths(&self.text[p.range.clone()]);
+            [min.max(w[0]), max.max(w[1])]
         });
         *self.widths.insert([min / self.scale, max / self.scale])
     }
@@ -497,32 +391,28 @@ impl Text {
         let same = |l: &Lines| l.width == width && l.side == side && l.dots.is_some() == (elide && width.is_some());
         if !self.lines.as_ref().is_some_and(same) {
             let dots = (elide && width.is_some()).then(|| self.dots()).flatten();
-            let mut y = 0.0;
+            let mut lines = 0;
+            let mut widest = 0.0f32;
             for p in &mut self.paragraphs {
-                p.layout.break_all_lines(width);
-                let side = match side {
-                    Side::Start => parley::Alignment::Left,
-                    Side::Center => parley::Alignment::Center,
-                    Side::End => parley::Alignment::Right,
-                };
-                p.layout.align(side, AlignmentOptions::default());
-                p.y = y;
-                y += p.layout.height();
+                p.cut(width, self.wrap != Wrap::No);
+                p.align(width.unwrap_or(0.0), side);
+                p.first = lines;
+                lines += p.lines.len();
+                widest = p.lines.iter().map(|l| l.width).fold(widest, f32::max);
             }
-            let widest = self.paragraphs.iter().map(|p| p.layout.full_width()).fold(0.0, f32::max);
-            let height = self.paragraphs.last().map_or(0.0, |p| p.y + p.layout.height());
-            self.lines = Some(Lines { width, side, dots, size: [widest, height] });
+            self.lines = Some(Lines { width, side, dots, size: [widest, self.rows.top(lines)] });
         }
         self.lines.as_ref().unwrap()
     }
 
     fn dots(&self) -> Option<Dots> {
-        let mut layout = with(|f| f.shape(&self.style, self.wrap, false, self.scale, "…"));
-        layout.break_all_lines(None);
-        let line = layout.lines().next()?;
-        let PositionedLayoutItem::GlyphRun(run) = line.items().next()? else { return None };
-        let g = run.positioned_glyphs().next()?;
-        Some(Dots { id: g.id, advance: g.advance, font: run.run().font().clone() })
+        with(|f| {
+            let look = f.look(&self.style, self.scale)?;
+            let mut p = Paragraph::new(&mut f.fonts, "…", 0..3, &look, Wrap::No);
+            p.cut(None, false);
+            let s = p.shown(p.lines.first()?).next()?;
+            Some(Dots { id: s.glyphs.first()?.id, advance: s.width, font: s.face })
+        })
     }
 
     /// How far down the first line starts.
@@ -548,32 +438,23 @@ impl Text {
         p
     }
 
-    fn lay(&self, fonts: &mut Fonts, space: &Space, marks: &Marks) -> Placed {
+    /// All the lines: which paragraph, which one of it, and their top.
+    fn lines(&self) -> impl DoubleEndedIterator<Item = (usize, usize, f32)> + Clone {
+        let all = self.paragraphs.iter().enumerate();
+        all.flat_map(move |(i, p)| (0..p.lines.len()).map(move |k| (i, k, self.rows.top(p.first + k))))
+    }
+
+    fn lay(&self, letters: &mut Letters, space: &Space, marks: &Marks) -> Placed {
         let (width, height) = (space.width * self.scale, space.height * self.scale);
-        let mut out = Placed { clipped: !space.elide, ..Default::default() };
+        let mut out = Placed { clipped: !space.elide || !fits(self.rows.height, height), ..Default::default() };
         let top = self.top(space);
         let dots = self.lines.as_ref().and_then(|l| l.dots.as_ref());
-        let first = self.paragraphs.first().and_then(|p| p.layout.lines().next());
-        if first.is_some_and(|l| !fits(l.metrics().block_max_coord, height)) {
-            out.clipped = true;
-        }
         // With dots, only the lines that fit are painted.
-        let inside = |p: &Paragraph, from: f32, to: f32| {
-            let y = top + p.y;
-            dots.is_none() || (fits(y + to, height) && y + from >= -LITTLE)
-        };
-        let last = dots.map(|_| {
-            let mut all = self.paragraphs.iter().enumerate().rev().flat_map(|(i, p)| {
-                let n = p.layout.lines().len();
-                (0..n).rev().map(move |k| (i, k))
-            });
-            let end = all.clone().next();
-            let seen = all.find(|&(i, k)| {
-                let p = &self.paragraphs[i];
-                p.layout.get(k).is_some_and(|l| inside(p, l.metrics().block_min_coord, l.metrics().block_max_coord))
-            });
-            let last = seen.unwrap_or((0, 0));
-            (last, end.is_some_and(|e| e != last))
+        let inside = |y: f32| dots.is_none() || fits(y + self.rows.height, height) && y >= -LITTLE;
+        let last = dots.and_then(|_| {
+            let end = self.lines().next_back()?;
+            let last = self.lines().rfind(|l| inside(top + l.2)).or(self.lines().next())?;
+            Some((last, last != end))
         });
 
         let mut spans = Vec::new();
@@ -581,56 +462,51 @@ impl Text {
             self.select(&marks.selected, top, &mut spans);
             out.selected.extend(spans.iter().map(|s| s.area));
         }
-        for (i, p) in self.paragraphs.iter().enumerate() {
-            let y = top + p.y;
-            let n = p.layout.lines().len();
-            let (end, more) = match last {
-                Some((l, _)) if i > l.0 => break,
-                Some((l, more)) if i == l.0 => (l.1, more),
-                _ => (n.saturating_sub(1), false),
-            };
-            for (k, line) in p.layout.lines().enumerate().take(end + 1) {
-                let m = line.metrics();
-                if k != end && !inside(p, m.block_min_coord, m.block_max_coord) {
-                    continue;
-                }
-                let cut = match dots {
-                    Some(d) if k == end => End::new(d, &line, p.layout.is_rtl(), more, width),
-                    _ => None,
+        for line in self.lines() {
+            let (i, k, y) = line;
+            let is_last = last.is_some_and(|l| l.0 == line);
+            if !is_last && !inside(top + y) {
+                continue;
+            }
+            let p = &self.paragraphs[i];
+            let l = &p.lines[k];
+            let y = top + y + self.rows.base;
+            let more = is_last && last.is_some_and(|l| l.1);
+            let cut = dots.and_then(|d| End::new(d, p, l, more, width));
+            let spans: Vec<_> = spans.iter().filter(|s| s.line == (i, k)).map(|s| s.across()).collect();
+            let mut pieces = p.shown(l).peekable();
+            while let Some(first) = pieces.next() {
+                let from = out.letters.len() as u32;
+                let mut end = first.x;
+                let mut put = |s: Shown| {
+                    end = s.x + s.width;
+                    if cut.as_ref().is_none_or(|c| c.keeps(&s)) {
+                        let all = s
+                            .glyphs
+                            .iter()
+                            .filter_map(|g| Some(At { id: NonZeroU16::new(g.id)?, x: s.x + g.x, y: y + g.y }));
+                        out.letters.extend(all);
+                    }
                 };
-                let spans: Vec<_> = spans.iter().filter(|s| s.line == (i, k)).map(|s| s.across()).collect();
-                let hidden = p.hidden(&line);
-                let mut hidden = hidden.iter();
-                let mut number = 0;
-                for item in line.items() {
-                    let PositionedLayoutItem::GlyphRun(run) = item else { continue };
+                let (font, x) = (first.face, first.x);
+                put(first);
+                while let Some(next) = pieces.next_if(|s| s.face == font) {
+                    put(next);
+                }
+                let to = out.letters.len() as u32;
+                if to > from {
+                    let face = letters.face(font, self.style.size * self.scale);
+                    parts(&(x..end), &spans, |selected, part| {
+                        out.runs.push(Run { face, letters: from..to, selected, part });
+                    });
+                }
+            }
+            if let (Some(d), Some(c)) = (dots, &cut) {
+                if let Some(id) = NonZeroU16::new(d.id) {
+                    let face = letters.face(d.font, self.style.size * self.scale);
                     let from = out.letters.len() as u32;
-                    for g in run.positioned_glyphs() {
-                        let shown = hidden.next() != Some(&true);
-                        let kept = cut.as_ref().is_none_or(|c| c.keeps(g.x, g.advance));
-                        let id = NonZeroU16::new(g.id as u16);
-                        if let (true, Some(id)) = (shown && kept, id) {
-                            out.letters.push(At { id, x: g.x, y: g.y });
-                        }
-                    }
-                    let r = run.run();
-                    let coords = bytemuck::cast_slice(r.normalized_coords());
-                    let to = out.letters.len() as u32;
-                    if to > from {
-                        let face = fonts.face(r.font(), r.font_size(), coords, r.synthesis().skew());
-                        let x = run.offset()..run.offset() + run.advance();
-                        parts(&x, &spans, |selected, part| {
-                            out.runs.push(Run { face, letters: from..to, top: y, selected, part });
-                        });
-                    }
-                    if let (Some(d), Some(c)) = (dots, &cut) {
-                        if let (true, Some(id)) = (c.run == number, NonZeroU16::new(d.id as u16)) {
-                            let face = fonts.face(&d.font, r.font_size(), coords, None);
-                            out.letters.push(At { id, x: c.x, y: run.baseline() });
-                            out.runs.push(Run { face, letters: to..to + 1, top: y, selected: false, part: None });
-                        }
-                    }
-                    number += 1;
+                    out.letters.push(At { id, x: c.x, y });
+                    out.runs.push(Run { face, letters: from..from + 1, selected: false, part: None });
                 }
             }
         }
@@ -639,31 +515,30 @@ impl Text {
     }
 
     fn select(&self, range: &Range<usize>, top: f32, out: &mut Vec<Span>) {
+        let (from, to) = (self.rows.from, self.rows.to);
         for (i, p) in self.paragraphs.iter().enumerate() {
-            let (from, to) = (range.start.max(p.range.start), range.end.min(p.range.end));
-            if from >= to {
+            let own = range.start.max(p.range.start)..range.end.min(p.range.end);
+            if own.is_empty() {
                 continue;
             }
-            let at = |b: usize| Cursor::from_byte_index(&p.layout, b - p.range.start, Affinity::default());
-            Selection::new(at(from), at(to)).geometry_with(&p.layout, |r, line| {
-                let (x0, x1) = ((r.x0 as f32).round(), (r.x1 as f32).round());
+            let own = own.start - p.range.start..own.end - p.range.start;
+            p.areas(&self.text[p.range.clone()], &own, |k, x0, x1| {
+                let (x0, x1) = (x0.round(), x1.round());
                 if x1 > x0 {
-                    let y = r.y0 as f32 + (top + p.y);
-                    out.push(Span { line: (i, line), area: [x0, y, x1 - x0, r.height() as f32] });
+                    let y = top + self.rows.top(p.first + k) + from;
+                    out.push(Span { line: (i, k), area: [x0, y, x1 - x0, to - from] });
                 }
             });
         }
-        out.sort_by(|a, b| a.line.cmp(&b.line).then(a.area[0].total_cmp(&b.area[0])));
     }
 
     fn caret_at(&self, at: usize, above: bool, width: f32, top: f32) -> [f32; 4] {
         let Some(p) = self.paragraphs.iter().take_while(|p| p.range.start <= at).last() else {
             return [0.0, 0.0, 1.0, 1.0];
         };
-        let affinity = if above { Affinity::Upstream } else { Affinity::Downstream };
-        let c = Cursor::from_byte_index(&p.layout, (at - p.range.start).min(p.range.len()), affinity);
-        let r = c.geometry(&p.layout, width);
-        [r.x0 as f32, r.y0 as f32 + top + p.y, r.width() as f32, r.height() as f32]
+        let (k, x) = p.caret(&self.text[p.range.clone()], at - p.range.start, above);
+        let (from, to) = (self.rows.from, self.rows.to);
+        [x, top + self.rows.top(p.first + k) + from, width, to - from]
     }
 
     /// Where the caret goes at a byte, and if it belongs to the line above.
@@ -684,27 +559,11 @@ impl Text {
         }
         self.cut(Some(space.width), space.across, space.elide);
         let y = y - self.top(space);
-        let found = self.paragraphs.iter().find(|p| y < p.y + p.layout.height());
-        let Some(p) = found.or(self.paragraphs.last()) else { return (0, true) };
-        let c = Cursor::from_point(&p.layout, x, y - p.y);
-        (p.range.start + c.index(), c.affinity() == Affinity::Upstream)
-    }
-}
-
-impl Paragraph {
-    /// Which letters of a line are control characters; empty if none.
-    fn hidden(&self, line: &parley::layout::Line<'_, ()>) -> Vec<bool> {
-        let range = line.text_range();
-        if !self.controls.iter().any(|c| range.contains(c)) {
-            return Vec::new();
-        }
-        let clusters = line.runs().flat_map(|r| r.visual_clusters().collect::<Vec<_>>());
-        clusters
-            .flat_map(|c| {
-                let hidden = self.controls.binary_search(&c.text_range().start).is_ok();
-                c.glyphs().map(move |_| hidden).collect::<Vec<_>>()
-            })
-            .collect()
+        let found = self.lines().find(|l| y < l.2 + self.rows.height).or(self.lines().next_back());
+        let Some((i, k, _)) = found else { return (0, true) };
+        let p = &self.paragraphs[i];
+        let (at, above) = p.byte_at(&self.text[p.range.clone()], k, x);
+        (p.range.start + at, above)
     }
 }
 
@@ -747,48 +606,31 @@ fn parts(run: &Range<f32>, spans: &[Range<f32>], mut f: impl FnMut(bool, Option<
 struct End {
     /// The letters that are left are between these two places.
     kept: Range<f32>,
-    /// Where the dots go, and the run whose font they have.
+    /// Where the dots go.
     x: f32,
-    run: usize,
 }
 
 impl End {
     /// `more`: there are lines after it that are not seen. `None` if it can
     /// stay as it is.
-    fn new(d: &Dots, line: &parley::layout::Line<'_, ()>, rtl: bool, more: bool, width: f32) -> Option<Self> {
-        // Every letter, from left to right: where it starts and ends, and its run.
-        let mut letters: Vec<(f32, f32, usize)> = Vec::new();
-        let runs = line.items().filter_map(|i| match i {
-            PositionedLayoutItem::GlyphRun(run) => Some(run),
-            _ => None,
-        });
-        for (i, run) in runs.enumerate() {
-            letters.extend(run.positioned_glyphs().map(|g| (g.x, g.x + g.advance, i)));
-        }
-        let m = line.metrics();
+    fn new(d: &Dots, p: &Paragraph, l: &Line, more: bool, width: f32) -> Option<Self> {
         // Spaces at the end do not need a place.
-        let left = m.inline_min_coord + m.offset;
-        let over = if rtl {
-            left + m.hanging_advance < -LITTLE
-        } else {
-            left + m.advance - m.hanging_advance > width + LITTLE
-        };
-        if letters.is_empty() || !(over || more) {
+        let over = if p.is_rtl() { l.x + l.hanging < -LITTLE } else { l.x + l.width - l.hanging > width + LITTLE };
+        if !(over || more) {
             return None;
         }
-        if rtl {
-            let first = letters.iter().position(|l| l.0 >= d.advance);
-            let (x, run) = first.map_or((width, letters.len() - 1), |i| (letters[i].0, i));
-            return Some(Self { kept: x..f32::MAX, x: x - d.advance, run: letters[run].2 });
+        if p.is_rtl() {
+            let x = p.shown(l).find(|s| s.x >= d.advance).map_or(width, |s| s.x);
+            return Some(Self { kept: x..f32::MAX, x: x - d.advance });
         }
-        let last = letters.iter().rposition(|l| l.1 <= width - d.advance);
-        let (x, run) = last.map_or((left.max(0.0), 0), |i| (letters[i].1, i));
-        Some(Self { kept: f32::MIN..x, x, run: letters[run].2 })
+        let ends = p.shown(l).map(|s| s.x + s.width).filter(|x| *x <= width - d.advance);
+        let x = ends.last().unwrap_or(l.x.max(0.0));
+        Some(Self { kept: f32::MIN..x, x })
     }
 
-    fn keeps(&self, x: f32, advance: f32) -> bool {
+    fn keeps(&self, s: &Shown) -> bool {
         // Its middle, so that the last digit does not matter.
-        self.kept.contains(&(x + advance / 2.0))
+        self.kept.contains(&(s.x + s.width / 2.0))
     }
 }
 
@@ -843,9 +685,9 @@ impl Placed {
                 for l in &self.letters[run.letters.start as usize..run.letters.end as usize] {
                     let quarters = ((at[0] + l.x) * PLACES as f32).round() as i32;
                     let (x, place) = (quarters.div_euclid(PLACES), quarters.rem_euclid(PLACES) as u8);
-                    let y = (at[1] + l.y + run.top).round() as i32;
+                    let y = (at[1] + l.y).round() as i32;
                     let (key, g) = f.glyph(run.face, l.id, place, c);
-                    let (x, y) = (x + g.left, y - g.top);
+                    let (x, y) = (x + g.left, y + g.top);
                     let all = Rect::new(x, y, x + g.width, y + g.height);
                     let Some(r) = all.and(&clip) else { continue };
                     if !canvas.touches(&r) {

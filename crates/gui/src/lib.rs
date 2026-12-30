@@ -8,6 +8,7 @@ pub mod defs;
 pub mod draw;
 pub mod eval;
 pub mod field;
+pub mod gpu;
 pub mod graph;
 #[cfg(feature = "desktop")]
 pub mod host;
@@ -16,10 +17,13 @@ pub mod input;
 pub mod items;
 pub mod layout;
 pub mod model;
+#[cfg(feature = "desktop")]
+pub mod native;
 pub mod paint;
 pub mod path;
 pub mod platform;
 pub mod pointer;
+pub mod reader;
 pub mod screen;
 pub mod scroll;
 pub mod text;
@@ -30,6 +34,7 @@ pub mod value;
 pub mod window;
 
 pub use api::{Global, Handle, ScreenError, Weak};
+pub use gpu::Kind as Renderer;
 #[cfg(feature = "desktop")]
 pub use host::{LoopError, OnDesktop, on_main_thread, quit_loop, run_loop};
 pub use image::{Image, PixelBuffer, PixelRgba};
@@ -38,13 +43,6 @@ pub use screen::{LogicalPosition, LogicalSize, OnClose, PhysicalSize, WindowSize
 pub use timer::{Timer, Times};
 pub use value::{Brush, Color, SharedText, Slot, Value};
 pub use window::Window;
-
-/// The window of the desktop behind each one.
-#[cfg(feature = "desktop")]
-pub mod native {
-    pub use crate::host::{AfterApp, DesktopWindow, activate_next_window};
-    pub use winit;
-}
 
 /// Puts the texts of the interface in a language, "" the original one.
 pub fn use_language(language: &str) -> Result<(), ScreenError> {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! What an app does before its first window, in `kit::run`'s order.
 
-use gui::native::winit::window::WindowAttributes;
+use gui::native::Attributes;
 
 use crate::app::AppInfo;
 use crate::settings::Settings;
@@ -25,7 +25,11 @@ fn keep_freed_memory_out() {
     // SAFETY: mallopt only changes the allocator's settings; called before
     // any thread is started.
     unsafe {
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+        unsafe extern "C" {
+            fn mallopt(what: i32, value: i32) -> i32;
+        }
+        const M_MMAP_THRESHOLD: i32 = -3;
+        mallopt(M_MMAP_THRESHOLD, 128 * 1024);
     }
 }
 
@@ -34,9 +38,13 @@ fn keep_freed_memory_out() {
 fn attach_console() {
     #[cfg(windows)]
     {
-        use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-        // SAFETY: no arguments to get wrong; fails harmlessly without a parent console.
-        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        #[link(name = "kernel32", kind = "raw-dylib")]
+        unsafe extern "system" {
+            fn AttachConsole(process: u32) -> i32;
+        }
+        const WHO_STARTED_THIS: u32 = u32::MAX;
+        // SAFETY: a number; it says no when that one has none.
+        unsafe { AttachConsole(WHO_STARTED_THIS) };
     }
 }
 
@@ -64,40 +72,35 @@ pub fn applied_scale() -> f64 {
     std::env::var(SCALE).ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
 }
 
+/// Who paints the windows (Settings › General), from the next run on.
+pub fn renderer(settings: &Settings) -> gui::Renderer {
+    settings.text("general/renderer", "").parse().unwrap_or_default()
+}
+
 /// How the app's windows are asked for: without the system's frame,
 /// see-through (rounded corners), with the app's name and icon.
-pub fn window_attributes(attributes: WindowAttributes, info: &AppInfo) -> WindowAttributes {
-    let attributes = attributes.with_transparent(true).with_decorations(false).with_title(info.name);
-    identity(attributes, info)
-}
-
-/// The desktop file's name (Wayland's app_id), so the panel shows its icon.
-#[cfg(target_os = "linux")]
-fn identity(attributes: WindowAttributes, info: &AppInfo) -> WindowAttributes {
-    use gui::native::winit::platform::wayland::WindowAttributesExtWayland;
-    attributes.with_name(info.id, info.binary)
-}
-
-/// The window's and the taskbar's icon (Windows takes it from the window).
-/// Opaque, with the system's shadow and rounded corners: the software
-/// renderer draws through GDI, which does not carry the see-through corners
-/// the Linux build draws itself, so Windows 11 rounds the window and the
-/// theme's window radius is 0 there (glue/theme.rs).
-#[cfg(windows)]
-fn identity(attributes: WindowAttributes, info: &AppInfo) -> WindowAttributes {
-    use gui::native::winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-    let icon = |size: u32| {
-        let png = info.icon(size)?;
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-        let (w, h) = image.dimensions();
-        gui::native::winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
-    };
-    attributes
-        .with_transparent(false)
-        .with_undecorated_shadow(true)
-        .with_corner_preference(CornerPreference::Round)
-        .with_window_icon(icon(32))
-        .with_taskbar_icon(icon(256))
+pub fn window_attributes(a: &mut Attributes, info: &AppInfo) {
+    a.title = info.name.into();
+    // The desktop file's name, so the panel shows its icon.
+    a.id = info.id.into();
+    a.binary = info.binary.into();
+    a.frame = false;
+    a.clean_edges = info.clean_edges;
+    // Opaque on Windows, with the system's shadow and rounded corners: the
+    // software renderer draws through GDI, which does not carry the
+    // see-through corners the Linux build draws itself, so Windows 11 rounds
+    // the window and the theme's window radius is 0 there (glue/theme.rs).
+    a.transparent = !cfg!(windows);
+    #[cfg(windows)]
+    {
+        // The window's and the taskbar's icon (Windows takes it from the
+        // window).
+        let icon = |size: u32| {
+            let i = axiokyn_base::png::read(info.icon(size)?)?;
+            Some(gui::native::Icon { rgba: i.rgba, width: i.width, height: i.height })
+        };
+        a.icons = [32, 256].into_iter().filter_map(icon).collect();
+    }
 }
 
 /// This program again, without its arguments: files would open once more, and

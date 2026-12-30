@@ -395,6 +395,153 @@ fn a_popup_opens_and_closes() {
 }
 
 #[test]
+fn what_a_screen_reader_is_told() {
+    use axiokyn_gui::reader::{Ask, Role, Seen, WINDOW};
+    let w = show(
+        r#"export component Main is Window {
+            own <bool> list;
+            shared <bool> on;
+            shared <float> amount: 0.25;
+            shared <string> written: "Hola";
+            shared <int> at: 1;
+            background: white;
+            title: self.list ? "" : "A window";
+            Text { color: black; text: "Loose"; y: 0px; height: 20px; }
+            Box {
+                reader-role: group; reader-name: "Volume"; reader-about: "Of it all"; y: 20px; height: 40px;
+                Box {
+                    reader-role: slider; reader-now: root.amount; reader-most: 2; reader-step: 0.1;
+                    reader-move-to(v) => { root.amount = v; }
+                    width: 100px;
+                    Text { color: black; text: "a quarter"; }
+                }
+                if !root.on: Box {
+                    reader-role: switch; reader-checked: root.on; x: 200px; width: 50px;
+                    reader-press => { root.on = true; }
+                }
+            }
+            Input { color: black; selected-background: black; selected-color: white; reader-name: "Who"; y: 60px; height: 20px; text <-> root.written; }
+            Box { reader-role: none; Text { color: black; text: "Not for it"; } }
+            Box { visible: root.on; Text { color: black; text: "Not for it yet"; } }
+            Mover {
+                y: 200px; height: 50px; content-height: 200px;
+                Text { color: black; text: "In sight"; y: 0px; }
+                Text { color: black; text: "Further down"; y: 100px; }
+            }
+            keys := Keys {
+                y: 100px; height: 60px;
+                init => { self.focus(); }
+                Box {
+                    reader-role: list;
+                    for t[i] in ["one", "two"]: Box {
+                        reader-role: row; reader-current: root.at == i; reader-selected: root.at == i;
+                        y: i * 20px; height: 20px;
+                        Text { color: black; text: t; }
+                        Box { reader-role: button; reader-name: "Play"; x: 50px; }
+                    }
+                }
+            }
+        }"#,
+    );
+    w.settle();
+    let seen = Seen::new(&w.window);
+    let find = |s: &Seen, name: &str, role: Role| {
+        let of = |n: &axiokyn_gui::reader::Node| n.name == name && n.role == role;
+        s.nodes.iter().find(|(_, n)| of(n)).map(|(id, n)| (*id, n.clone())).unwrap_or_else(|| panic!("no {name}"))
+    };
+    let all = &seen.nodes[&WINDOW];
+    assert_eq!((all.name.as_str(), all.children.len()), ("A window", 6));
+    assert_eq!(find(&seen, "Loose", Role::Text).1.place[1], 0);
+    // What scrolls is told whole.
+    assert!(!find(&seen, "In sight", Role::Text).1.outside && find(&seen, "Further down", Role::Text).1.outside);
+    // They are called as the group; the text of an amount is its value.
+    let (slider, n) = find(&seen, "Volume", Role::Slider);
+    assert_eq!((n.value.as_str(), n.about.as_str(), n.place), ("a quarter", "Of it all", [150, 20, 100, 40]));
+    assert_eq!(n.range.map(|r| (r.now, r.most)), Some((0.25, 2.0)));
+    let (switch, n) = find(&seen, "Volume", Role::Switch);
+    assert_eq!((n.checked, n.pressable, n.movable), (Some(false), true, false));
+    let (field, n) = find(&seen, "Who", Role::Field);
+    assert_eq!(n.writing.unwrap().text, "Hola");
+    assert!(!seen.nodes.values().any(|n| n.name.contains("Not for it")));
+    // The keyboard is in the row of the list it is at, which has a button.
+    let (row, n) = find(&seen, "two", Role::Row);
+    assert_eq!((seen.focus, n.children.len(), n.selected), (row, 1, Some(true)));
+
+    seen.act(&w.window, slider, Ask::Move(1.5));
+    seen.act(&w.window, field, Ask::Write("Chau".into()));
+    seen.act(&w.window, field, Ask::Select(1, 3));
+    seen.act(&w.window, field, Ask::Focus);
+    seen.act(&w.window, switch, Ask::Press);
+    // What is not there any more hears nothing.
+    seen.act(&w.window, switch, Ask::Press);
+    w.settle();
+    assert_eq!((w.num("amount"), w.text("written"), w.get::<bool>("on")), (1.5, "Chau".to_owned(), true));
+    let seen = Seen::new(&w.window);
+    assert_eq!(seen.focus, field);
+    assert_eq!(seen.nodes[&field].writing.as_ref().unwrap().selected, [1, 3]);
+    assert!(!seen.nodes.contains_key(&switch));
+}
+
+#[test]
+fn a_text_of_many_lines() {
+    let s = show(
+        r#"export component Main is Window {
+            background: white;
+            shared <string> written;
+            shown <length> tall: field.wanted-height;
+            shown <length> down: -pane.content-y;
+            pane := Mover {
+                x: 0px; y: 0px; width: 120px; height: 60px;
+                content-height: max(self.height, field.wanted-height);
+                field := Input {
+                    color: black; selected-background: black; selected-color: white; font-size: 12px;
+                    x: 0px; y: 0px; width: 120px; height: pane.content-height;
+                    one-line: false; wrap: words; text <-> root.written;
+                    init => { self.focus(); }
+                }
+            }
+        }"#,
+    );
+    let key = |c: char| {
+        s.window.tell_event(WindowEvent::KeyPressed { text: c.to_string().into() });
+        s.window.tell_event(WindowEvent::KeyReleased { text: c.to_string().into() });
+        s.settle();
+    };
+    use axiokyn_gui::input::key;
+    let line = s.num("tall");
+    assert!(line > 10.0);
+    "one".chars().for_each(key);
+    key(key::RETURN);
+    "two".chars().for_each(key);
+    assert_eq!((s.text("written").as_str(), s.num("tall")), ("one\ntwo", 2.0 * line));
+    // Up keeps its place in the line.
+    key(key::UP);
+    key('!');
+    assert_eq!(s.text("written"), "one!\ntwo");
+    // What does not fit goes on under it.
+    s.set("written", SharedText::from("a word and another word and one more"));
+    assert!(s.num("tall") >= 2.0 * line, "{}", s.num("tall"));
+    // The caret is always in sight, a page at a time too.
+    let many = (0..20).map(|i| i.to_string()).collect::<Vec<_>>().join("\n");
+    s.set("written", SharedText::from(many.as_str()));
+    key(key::PAGE_UP);
+    (0..9).for_each(|_| key(key::PAGE_UP));
+    assert_eq!(s.num("down"), 0.0);
+    key(key::HOME);
+    key('>');
+    assert!(s.text("written").starts_with(">0\n1\n"));
+    key(key::PAGE_DOWN);
+    key(key::PAGE_DOWN);
+    let one = s.num("down");
+    assert!(one > 0.0 && one <= 60.0, "{one}");
+    (0..19).for_each(|_| key(key::PAGE_DOWN));
+    key(key::END);
+    key('<');
+    assert!(s.text("written").ends_with("\n19<"));
+    assert!((s.num("down") - (s.num("tall") - 60.0)).abs() < 0.1);
+}
+
+#[test]
 fn what_is_animated_gets_there_little_by_little() {
     let s = show(&window(
         "given <bool> far;
@@ -430,6 +577,7 @@ fn texts_in_another_language() {
 
 #[test]
 fn mistakes_say_where() {
+    assert!(mistake(&window("Box { reader-name: \"x\"; }")).contains("reader-role"));
     let all = [
         ("Box { colour: red; }", "Box has no colour"),
         ("Rectangel { }", "there is no element Rectangel"),

@@ -6,6 +6,7 @@ import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
 import { Shell, Menus } from "shared.ui";
 import { UiText, SectionLabel, KeyRing, ScrollPane, OverlayScrollBar } from "controls.ui";
+import { DropTarget } from "lists.ui";
 
 // A page of the app.
 export struct NavItem {
@@ -14,6 +15,7 @@ export struct NavItem {
     icon: image,
     badge: string,          // at the right: a count
     section: string,        // a band with this title goes over it
+    takes: string,          // rows of the list with this name can be let go on it (`Pane::on_drop`)
 }
 
 // A band in the surface colour, the title in small capitals; what is put in
@@ -45,8 +47,13 @@ export component NavButton is Box {
     given <image> icon;
     given <string> badge;
     given <bool> current;
+    given <string> id;                           // of the DropTarget it is
+    given <string> takes;
     callback clicked();
     callback right-clicked(length, length);      // where, in the window
+    reader-role: tab;
+    reader-selected: root.current;
+    reader-press => { root.clicked(); }
     height: Theme.nav-height;
     roundness: Theme.radius-small;
     background: current ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
@@ -86,6 +93,7 @@ export component NavButton is Box {
             }
         }
     }
+    if root.takes != "": DropTarget { from: root.takes; id: root.id; }
     KeyRing {
         out: -2px;
         corner: root.roundness;
@@ -129,6 +137,7 @@ export component Sidebar is Box {
         height: root.height - 6px - root.foot;
         content-height: entries.wanted-height;
         entries := Down {
+            reader-role: tabs;
             width: list.width;
             align: start;
             spacing: 2px;
@@ -147,6 +156,8 @@ export component Sidebar is Box {
                     text: item.text;
                     icon: item.icon;
                     badge: item.badge;
+                    id: item.id;
+                    takes: item.takes;
                     current: Shell.page == item.id;
                     clicked => { Shell.page = item.id; }
                     right-clicked(x, y) => {
@@ -168,6 +179,7 @@ export component Sidebar is Box {
         scroll-to(y) => { list.content-y = -clamp(y, 0px, max(0px, list.content-height - list.height)); }
     }
     if root.settings: NavButton {
+        reader-role: button;
         x: 6px;
         y: root.height - 6px - self.height;
         width: root.width - 12px;

@@ -14,7 +14,7 @@ import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
 import { Shell, Prefs, Overlay } from "shared.ui";
 import { WindowActions } from "chrome.ui";
-import { Opt, Label, UiText, Button, Card, Row, Line, Link, ComboBox, TabItem, TabStrip, ScrollPane, OverlayScrollBar } from "controls.ui";
+import { Opt, Label, UiText, Button, Switch, Card, Row, Line, Link, ComboBox, TabItem, TabStrip, ScrollPane, OverlayScrollBar } from "controls.ui";
 import { SwitchRow, ComboRow } from "prefs.ui";
 import { ToolWindow } from "window.ui";
 import { Appearance, AppearancePage } from "appearance.ui";
@@ -78,10 +78,28 @@ component GeneralPage is Down {
                 { text: "150 %", value: "1.5" }, { text: "175 %", value: "1.75" }, { text: "200 %", value: "2" },
             ];
         }
+        ComboRow {
+            title: @say("Kit" => "Windows painted by");
+            description: Prefs.painter;
+            key: "general/renderer";
+            options: [
+                { text: @say("Kit" => "Processor"), value: "cpu" },
+                { text: @say("Kit" => "Graphics card (OpenGL)"), value: "opengl" },
+                { text: @say("Kit" => "Graphics card (Vulkan)"), value: "vulkan" },
+            ];
+        }
         if Prefs.has-tray: SwitchRow {
             title: @say("Kit" => "Close to tray");
             details: @say("Kit" => "Closing the window leaves the app running, with its icon in the panel.");
             key: "general/closeToTray";
+        }
+        if Prefs.can-autostart: Row {
+            title: @say("Kit" => "Start with the system");
+            details: Prefs.has-tray && Prefs.flag("general/closeToTray") ? @say("Kit" => "It starts in the panel, without its window.") : "";
+            Switch {
+                checked: Prefs.autostart;
+                toggled(on) => { Prefs.set-autostart(on); }
+            }
         }
         Row {
             title: @say("Kit" => "Restore defaults");

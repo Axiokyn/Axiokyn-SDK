@@ -4,28 +4,20 @@
 //! draws with them), or the system's. The text widths Rust and the views compute
 //! (metrics.rs, TextMetrics) are measured with the chosen one.
 
+use axiokyn_base::font::{Font, Run, Shaper};
+use axiokyn_base::unicode::kind;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 macro_rules! family {
     ($id:literal, $name:literal) => {
-        (
-            $id,
-            $name,
-            [
-                (400, include_bytes!(concat!("../fonts/", $id, "/400.ttf")) as &[u8]),
-                (500, include_bytes!(concat!("../fonts/", $id, "/500.ttf"))),
-                (600, include_bytes!(concat!("../fonts/", $id, "/600.ttf"))),
-                (700, include_bytes!(concat!("../fonts/", $id, "/700.ttf"))),
-            ],
-        )
+        ($id, $name, include_bytes!(concat!("../fonts/", $id, "/", $id, ".ttf")) as &[u8])
     };
 }
 
-type Family = (&'static str, &'static str, [(u16, &'static [u8]); 4]);
-
-/// id (the stored value), family name, the four weights.
-pub const FONTS: [Family; 8] = [
+/// id (the stored value), family name, its file: from 400 to 700
+/// (tools/fonts.py makes them).
+pub const FONTS: [(&str, &str, &[u8]); 8] = [
     family!("inter", "Inter"),
     family!("manrope", "Manrope"),
     family!("plus-jakarta-sans", "Plus Jakarta Sans"),
@@ -61,40 +53,81 @@ pub fn is_inter() -> bool {
     matches!(CHOSEN.load(Ordering::Relaxed), 0 | SYSTEM)
 }
 
+/// A font of the app with one of its weights.
+pub struct Face {
+    pub font: Font<'static>,
+    place: Vec<i16>,
+    /// How wide each figure and sign is when all the figures are the same.
+    figures: OnceLock<Vec<f32>>,
+}
+
+impl Face {
+    fn new(file: &'static [u8], weight: u16) -> Option<Self> {
+        let font = Font::read(file, 0)?;
+        Some(Self { font, place: font.place(&[(*b"wght", weight as f32)]), figures: OnceLock::new() })
+    }
+
+    /// The advance of a letter in the font's units, if it has it.
+    pub fn width(&self, c: char) -> Option<f32> {
+        self.font.glyph(c).map(|g| self.font.width_at(g, &self.place).round())
+    }
+
+    /// The same with the figures all as wide.
+    pub fn tnum_width(&self, c: char) -> Option<f32> {
+        const LETTERS: std::ops::RangeInclusive<char> = ' '..='~';
+        let all = || {
+            let mut shaper = Shaper::new(self.font, &self.place, &[*b"tnum"]);
+            let script = kind('a').script();
+            let mut one = |c: char| -> f32 {
+                let mut bytes = [0; 4];
+                let text = &*c.encode_utf8(&mut bytes);
+                let run = Run { text, before: "", after: "", script, rtl: false, loose: false };
+                shaper.shape(&run).iter().map(|g| g.advance as f32).sum()
+            };
+            LETTERS.map(&mut one).collect()
+        };
+        if LETTERS.contains(&c) { Some(self.figures.get_or_init(all)[c as usize - 0x20]) } else { self.width(c) }
+    }
+}
+
+const WEIGHTS: [u16; 4] = [400, 500, 600, 700];
+
 /// The chosen font's face nearest `weight`.
-pub fn face(weight: u16) -> Option<&'static ttf_parser::Face<'static>> {
-    static FACES: OnceLock<Vec<Vec<(u16, ttf_parser::Face<'static>)>>> = OnceLock::new();
-    let all = FACES.get_or_init(|| {
-        FONTS
-            .iter()
-            .map(|(_, _, weights)| {
-                weights.iter().filter_map(|(w, d)| ttf_parser::Face::parse(d, 0).ok().map(|f| (*w, f))).collect()
-            })
-            .collect()
-    });
+pub fn face(weight: u16) -> Option<&'static Face> {
+    static FACES: [[OnceLock<Option<Face>>; 4]; 8] = [const { [const { OnceLock::new() }; 4] }; 8];
     let index = CHOSEN.load(Ordering::Relaxed);
-    let faces = all.get(if index == SYSTEM { 0 } else { index })?;
-    faces.iter().min_by_key(|(w, _)| w.abs_diff(weight)).map(|(_, f)| f)
+    let index = if index == SYSTEM { 0 } else { index };
+    let near = (0..4).min_by_key(|i| WEIGHTS[*i].abs_diff(weight))?;
+    FACES.get(index)?[near].get_or_init(|| Face::new(FONTS[index].2, WEIGHTS[near])).as_ref()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axiokyn_base::font;
 
     #[test]
     fn every_bundled_font_has_its_family_name() {
-        for (id, name, weights) in FONTS {
-            for (w, data) in weights {
-                let face = ttf_parser::Face::parse(data, 0).unwrap_or_else(|e| panic!("{id} {w}: {e}"));
-                let family = face
-                    .names()
-                    .into_iter()
-                    .filter(|n| {
-                        n.name_id == ttf_parser::name_id::TYPOGRAPHIC_FAMILY || n.name_id == ttf_parser::name_id::FAMILY
-                    })
-                    .filter_map(|n| n.to_string())
-                    .collect::<Vec<_>>();
-                assert!(family.iter().any(|f| f == name), "{id} {w}: {family:?}");
+        for (id, name, data) in FONTS {
+            let font = Font::read(data, 0).unwrap_or_else(|| panic!("{id}"));
+            let family = [font.names(font::WHOLE_FAMILY), font.names(font::FAMILY)].concat();
+            assert!(family.iter().any(|f| f == name), "{id}: {family:?}");
+            assert_eq!(font.weights(), [400, 700], "{id}");
+        }
+    }
+
+    /// Heavier is wider, and the figures can be all as wide.
+    #[test]
+    fn widths_by_weight() {
+        for (id, _, data) in FONTS {
+            let all = WEIGHTS.map(|w| Face::new(data, w).unwrap());
+            let long = |f: &Face| "Hamburgefonstiv".chars().map(|c| f.width(c).unwrap()).sum::<f32>();
+            assert!(all.windows(2).all(|f| long(&f[0]) < long(&f[1])), "{id}");
+            for f in &all {
+                let zero = f.tnum_width('0').unwrap();
+                // DM Sans has only the usual ones.
+                assert!(id == "dm-sans" || ('1'..='9').all(|c| f.tnum_width(c) == Some(zero)), "{id}");
+                assert_eq!(f.tnum_width('a'), f.width('a'), "{id}");
             }
         }
     }

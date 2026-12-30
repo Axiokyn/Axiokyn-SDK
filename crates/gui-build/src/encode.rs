@@ -1329,7 +1329,7 @@ impl<'a> Encoder<'a> {
         };
         for (what, (_, e)) in &x.access {
             let (inst, code) = self.alone(e, &Type::Void, home);
-            def.access.push(AccessDef { node: me, what: what.clone(), inst, code });
+            def.access.push(AccessDef { node: me, what: *what, inst, code });
         }
         let accessible = !x.access.is_empty() as u32;
         def.nodes.push(NodeDef { class, parent, end: 0, geom, props, accessible });

@@ -102,7 +102,7 @@ impl Design {
         for t in trees.clone() {
             self.wrap(t);
             for n in self.nodes_of(t) {
-                self.accessible_text(n);
+                self.readable(n)?;
             }
         }
         for n in self.timers.clone() {
@@ -1094,23 +1094,6 @@ impl Design {
                 self.give(w, "clip", Expr::Not(Box::new(Expr::Prop(p))));
                 self.give(w, "for-hiding", Expr::Bool(true));
             }
-            let turns = ["turn", "scale-x", "scale-y"];
-            if turns.iter().any(|p| self.touched(n, p).is_some()) {
-                let w = self.put_around(n, Base::Transform, "transform");
-                for p in turns {
-                    let of = self.known(n, p);
-                    self.give(w, p, Expr::Prop(of));
-                }
-                let origin = match self.touched(n, "turn-around") {
-                    Some(p) => Expr::Prop(p),
-                    None => {
-                        let half = SIZE.map(|s| binary('/', Expr::Prop(self.known(n, s)), num(2.0), Type::Length));
-                        Expr::Struct(structure("Point"), half.to_vec())
-                    }
-                };
-                self.give(w, "turn-around", origin);
-                self.take_place(w, n);
-            }
         }
         for n in self.nodes_of(t) {
             if self.node(n).base == Base::Box {
@@ -1176,47 +1159,17 @@ impl Design {
 
     // --- The rest --------------------------------------------------------------------------
 
-    /// What a screen reader is told of texts and pictures.
-    fn accessible_text(&mut self, n: Id) {
-        let base = self.node(n).base;
-        let role = match base {
-            Base::Text => "text",
-            Base::Input => "text-input",
-            Base::Image => "image",
-            _ => "none",
-        };
-        let give = |d: &mut Design, what: &str, e: Expr| {
-            d.node_mut(n).access.entry(what.to_string()).or_insert((None, e));
-        };
-        let role = types::ROLE.values.iter().position(|v| *v == role).expect("one of them") as u32;
-        if role != 0 {
-            give(self, "Role", Expr::Enum(&types::ROLE, role));
-        }
-        if base == Base::Text {
-            let text = Expr::Prop(self.known(n, "text"));
-            give(self, "Label", text);
-        }
-        if base == Base::Input {
-            let flag =
-                |d: &mut Design, p: &str| choice(Expr::Prop(d.known(n, p)), Expr::Str("true"), Expr::Str("false"));
+    /// What is written in a field can also come from a screen reader, and
+    /// the others have to say what they are for one.
+    fn readable(&mut self, n: Id) -> Result<()> {
+        if self.node(n).base == Base::Input {
             let text = self.known(n, "text");
-            give(self, "Value", Expr::Prop(text));
-            let e = flag(self, "enabled");
-            give(self, "Enabled", e);
-            let e = flag(self, "read-only");
-            give(self, "ReadOnly", e);
-            let edited = self.known(n, "edited");
             self.prop_mut(text).set = true;
-            let new = Expr::Set(text, Box::new(Expr::Arg(0, Type::String)));
-            give(self, "ActionSetValue", Expr::Block(vec![new, Expr::Callback(edited, Vec::new())]));
-            let ends = [0, 1].map(|i| Expr::Arg(i, Type::Int)).to_vec();
-            give(self, "ActionSetSelectionOffsets", Expr::Item(func::SELECT, n, ends, Type::Void));
+            self.known(n, "edited");
+        } else if !self.node(n).access.is_empty() && !self.node(n).access.contains_key(&0) {
+            return error(&self.written(n), "a reader is not told of it without a reader-role");
         }
-        // Without a role it is not there for it.
-        let none = |e: &Expr| matches!(e, Expr::Enum(_, 0));
-        if self.node(n).access.get("Role").is_none_or(|r| none(&r.1)) {
-            self.node_mut(n).access.clear();
-        }
+        Ok(())
     }
 
     /// The engine takes what it is not told as nothing: these have to be there.
@@ -1259,7 +1212,7 @@ impl Design {
             "grow-across" | "grow-down" => GROW,
             _ => {
                 return Some(match (self.node(n).base, what) {
-                    (_, "opacity" | "scale-x" | "scale-y" | "line-height") => num(1.0),
+                    (_, "opacity" | "line-height") => num(1.0),
                     (_, "visible" | "enabled" | "click-focuses" | "tab-focuses" | "one-line") => Expr::Bool(true),
                     (_, "running" | "soft-edges") => Expr::Bool(true),
                     (_, "caret-width") => num(1.0),

@@ -3,6 +3,10 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
 msgctxt "Kit"
+msgid "Invert the panels"
+msgstr "Inverter os painéis"
+
+msgctxt "Kit"
 msgid "Appearance"
 msgstr "Aparência"
 
@@ -151,6 +155,34 @@ msgid "Animations"
 msgstr "Animações"
 
 msgctxt "Kit"
+msgid "Close"
+msgstr "Fechar"
+
+msgctxt "Kit"
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgctxt "Kit"
+msgid "Restore"
+msgstr "Restaurar"
+
+msgctxt "Kit"
+msgid "Maximize"
+msgstr "Maximizar"
+
+msgctxt "Kit"
+msgid "Press the keys…"
+msgstr "Pressione as teclas…"
+
+msgctxt "Kit"
+msgid "None"
+msgstr "Nenhum"
+
+msgctxt "Kit"
+msgid "Clear"
+msgstr "Limpar"
+
+msgctxt "Kit"
 msgid "Cancel"
 msgstr "Cancelar"
 
@@ -183,12 +215,36 @@ msgid "Interface scale"
 msgstr "Escala da interface"
 
 msgctxt "Kit"
+msgid "Windows painted by"
+msgstr "As janelas são desenhadas por"
+
+msgctxt "Kit"
+msgid "Processor"
+msgstr "Processador"
+
+msgctxt "Kit"
+msgid "Graphics card (OpenGL)"
+msgstr "Placa de vídeo (OpenGL)"
+
+msgctxt "Kit"
+msgid "Graphics card (Vulkan)"
+msgstr "Placa de vídeo (Vulkan)"
+
+msgctxt "Kit"
 msgid "Close to tray"
 msgstr "Fechar para a bandeja"
 
 msgctxt "Kit"
 msgid "Closing the window leaves the app running, with its icon in the panel."
 msgstr "Ao fechar a janela, o aplicativo continua aberto, com seu ícone no painel."
+
+msgctxt "Kit"
+msgid "Start with the system"
+msgstr "Iniciar com o sistema"
+
+msgctxt "Kit"
+msgid "It starts in the panel, without its window."
+msgstr "Inicia no painel, sem a janela."
 
 msgctxt "Kit"
 msgid "Restore defaults"
@@ -391,16 +447,12 @@ msgid "Search"
 msgstr "Buscar"
 
 msgctxt "Kit"
-msgid "Close"
-msgstr "Fechar"
-
-msgctxt "Kit"
 msgid "Accept"
 msgstr "Aceitar"
 
 msgctxt "Kit"
-msgid "Restart to see the new language and interface scale."
-msgstr "Reinicie para ver o novo idioma e a nova escala."
+msgid "Reset the columns"
+msgstr "Redefinir as colunas"
 
 msgctxt "Kit"
 msgid "Restart to see the new language."
@@ -411,6 +463,30 @@ msgid "Restart to see the new interface scale."
 msgstr "Reinicie para ver a nova escala."
 
 msgctxt "Kit"
+msgid "Restart to have the windows painted that way."
+msgstr "Reinicie para que as janelas sejam desenhadas assim."
+
+msgctxt "Kit"
+msgid "Restart to see the changes."
+msgstr "Reinicie para ver as mudanças."
+
+msgctxt "Kit"
+msgid "It could not be changed: {0}"
+msgstr "Não foi possível alterar: {0}"
+
+msgctxt "Kit"
+msgid "The graphics card could not be used: the processor paints them."
+msgstr "Não foi possível usar a placa de vídeo: o processador as desenha."
+
+msgctxt "Kit"
+msgid "Now: {0}."
+msgstr "Agora: {0}."
+
+msgctxt "Kit"
+msgid "The processor needs the least memory. A graphics card is faster on very large screens."
+msgstr "O processador usa menos memória. Uma placa de vídeo é mais rápida em telas muito grandes."
+
+msgctxt "Kit"
 msgid "Restore defaults?"
 msgstr "Restaurar os padrões?"
 
@@ -419,8 +495,12 @@ msgid "Every setting goes back to how it was when the app was installed. This ca
 msgstr "Todas as configurações voltam a ser como eram na instalação. Isso não pode ser desfeito."
 
 msgctxt "Kit"
-msgid "Restore"
-msgstr "Restaurar"
+msgid "Another program has those keys."
+msgstr "Outro programa usa essas teclas."
+
+msgctxt "Kit"
+msgid "Another program has those keys: {0}"
+msgstr "Outro programa usa essas teclas: {0}"
 
 msgctxt "Kit"
 msgid "The system's language"

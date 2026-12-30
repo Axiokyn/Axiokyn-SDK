@@ -10,21 +10,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+axiokyn-base = { path = "../base" }
 axiokyn-gui = { path = "../gui" }
-image = { version = "0.25", default-features = false, features = ["png"] }
-ttf-parser = "0.25"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-futures-lite = "2.6"
-libc = "0.2"
-wayland-backend = { version = "0.3", features = ["client_system"] }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
-
-[target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Console", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
-# Peer-to-peer connections: the tray is tested without a bus daemon.
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api", "p2p"] }

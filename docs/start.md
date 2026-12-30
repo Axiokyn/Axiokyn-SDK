@@ -120,16 +120,103 @@ std::thread::spawn(move || {
 | `message(text)`, `notify(title, text)` | A line in the window; a notification of the desktop |
 | `choose_files(request, f)` | The desktop's dialog: open, a folder, save |
 | `on_files(hint, f)` | The app opens files: from the command line, the desktop or dropped |
+| `drag_files(paths, f)` | [Files dragged out](#files-dragged-out) to a folder or another program |
 | `on_action(name, f)` | A quick action of the desktop entry (`--action=name`) |
 | `tray(rows, f)`, `tray_tooltip(text)` | The icon in the panel |
+| `shortcut(id, text, keys, f)` | [Keys for the whole desktop](#keys-for-the-whole-desktop) |
+| `now_playing(what)`, `on_media(f)` | [What plays](#what-plays), and the media keys |
+| `starts_with_session()`, `set_autostart(on)` | [Starting with the session](#starting-with-the-session) |
 | `attach(&window, key)`, `show_window(&window)` | Another window of the app |
+| `show_on_edge(&window, how)` | [A bar on an edge of the screen](#a-bar-on-an-edge-of-the-screen) |
 | `open_settings()`, `settings_window()` | Settings |
 | `on_quit(f)`, `quit()`, `restart()`, `raise()` | The end, and to the front |
 
 And besides: `kit::paths` (where the app's settings, data and cache go, and
 `write_whole`, which never leaves half a file), `kit::open` (a link, a file or
-a folder with its program) and `kit::panic_guard::catch` (what may fail in code
-of others). The gallery uses nearly all of them: `gallery/app/src/main.rs`.
+a folder with its program), `kit::read_picture` and `kit::watch` ([files that
+change](#pictures-and-folders-of-the-disk)) and `kit::panic_guard::catch` (what
+may fail in code of others). The gallery uses nearly all of them: `gallery/app/src/main.rs`.
+
+## Beyond the window
+
+All of it works the same on Linux and Windows, and the gallery has it on its
+page "The desktop". Where a desktop does not have something, the app goes on
+without it.
+
+### Keys for the whole desktop
+
+```rust
+kit.shortcut("new-note", tr("Notes", "New note"), "Ctrl+Alt+N", |kit| new_note(kit));
+```
+
+They work with any other program in front. The person changes them with
+`ShortcutRow { key: "new-note"; }`, in Settings, and `""` starts without any.
+On Wayland it is the desktop who gives them and lets them be changed, and the
+row opens its settings; where it has none to give, the row is not there.
+
+### Starting with the session
+
+`autostart: true` in `APP` puts a switch in Settings › General. An app with an
+icon in the panel starts there, without its window: with `--background`, which
+does the same by hand.
+
+### No line left behind in KDE
+
+`clean_edges: true` in `APP`: KDE (KWin 6.8.4, at scales like 150 %) sometimes
+leaves the last row of a window without a shadow on the screen when it is
+moved, until something else is painted there. With this, two transparent strips
+beside the window prevent it. It does nothing in other desktops.
+
+### Pictures and folders of the disk
+
+```rust
+let watch = kit::watch(&folder, true, |kit, changes| look_again(kit, changes))?;
+kit::read_picture(&path, [320, 200], |kit, picture| kit.window().global::<App>().set_cover(picture));
+```
+
+`watch` tells what is new, changed or gone in a folder (`true`: and in all the
+ones inside) or of one file, until what it gives is dropped. What happens
+together is told together. `read_picture` reads PNG, JPEG, WebP, GIF (its first
+picture) and BMP on another thread, no larger than it is asked for, turned as
+the camera says.
+
+### Files dragged out
+
+```rust
+kit.pane("songs").on_drag_out(|kit, rows| rows.iter().map(|r| path_of(kit, *r)).collect());
+```
+
+makes the rows of a list go to a folder or to another program as files. For
+anything else, a `DragOut` over it and, when it is `dragged`,
+`kit.drag_files(paths, |kit, taken| …)`. They are copied, never moved.
+
+### What plays
+
+```rust
+kit.on_media(|kit, command| match command {
+    media::Command::Next => next(kit),
+    media::Command::To(place) => go_to(kit, place),
+    _ => {}
+});
+kit.now_playing(Some(media::Playing { title, artist, length, next: true, ..Default::default() }));
+```
+
+It is what the desktop shows in its panel and on the lock screen, and where the
+media keys come. `now_playing` is said again when something changes (another
+song, a pause, a jump), not as time goes by; `None` when there is nothing. In a
+Flatpak it needs `--own-name=org.mpris.MediaPlayer2.<binary>`.
+
+### A bar on an edge of the screen
+
+```rust
+kit.attach(&bar, "bar");
+kit.show_on_edge(&bar, Stuck { edge: Edge::Top, reserves: true, keys: false, ..Stuck::default() })?;
+```
+
+for an `EdgeWindow` of the design. `along` is all the edge, `gap` what is left
+between them, `reserves` that the other windows leave it its place, and `keys:
+false` that it never takes the keyboard. Called again, it moves. On GNOME with
+Wayland programs cannot do it, and it is a window like the others.
 
 ## Settings
 
@@ -168,6 +255,7 @@ They are kept in `~/.config/<app>/<app>.conf`. The kit's own:
 |---|---|
 | `general/language` | `""` (the system's), `en`, `es`… |
 | `general/closeToTray` | `false`, `true` |
+| `general/renderer` | `cpu`, `opengl`, `vulkan`: who paints the windows (from the next start) |
 | `appearance/skin` | A name of `crates/kit/ui/skins.ui`: `Axiokyn`, `Axiokyn Light`, `Sonkore`… |
 | `appearance/accent` | `""` (the skin's), `#rrggbb` |
 | `appearance/density` | `comfortable`, `compact`, `spacious`, `auto` |
@@ -235,16 +323,26 @@ draws the window to a file, always the same way, with settings of its own:
 |---|---|
 | `PAGE`, `WINDOW=settings` | The page (or the tab of Settings) |
 | `SIZE`, `SCALE` | 1320x840 and 1 when not said |
-| `EVENTS` | One after another: `move:x,y` `click:x,y` `rclick:x,y` `press:x,y` `drag:x1,y1,x2,y2` `wheel:x,y,dy` `wait:ms` `key:` and `space`, `tab`, `enter`, `escape`, `delete`, `up`, `down`, `left`, `right`, a letter or `ctrl+` and one |
+| `EVENTS` | One after another: `move:x,y` `click:x,y` `dclick:x,y` `rclick:x,y` `press:x,y` `release:x,y` `drag:x1,y1,x2,y2` `wheel:x,y,dy` `wait:ms` `type:text` and `key:` with `space`, `tab`, `enter`, `escape`, `delete`, `up`, `down`, `left`, `right`, `home`, `end`, `pageup`, `pagedown` or a letter. `ctrl+` and `shift+` go before any of them: `ctrl+click:x,y`, `key:shift+down` |
 | `FILM=folder,step,frames` | Every frame from the events on, a step (ms) apart |
 | `PARTIAL=1` | Only what changed is painted, as in a real window: it has to come out the same |
+| `CARDS=1` | OpenGL and Vulkan paint it too, and it says if anything is not the same |
+| `TIMES=200` | Says how long painting all of it takes, so many times |
 | `LANG`, `SET` | The language, and settings: `"group/key=value;…"` |
 
 The tool sets `AXIOKYN_SCREENSHOT` (the file) and `AXIOKYN_SCREENSHOT_…`, which
-the program itself reads. For a run in a real window, `AXIOKYN_SCALE_FACTOR`
-gives it a scale, `AXIOKYN_FRAME_STATS=1` says how long the frames take,
-`AXIOKYN_FRAME_DUMP=folder` keeps them, and in a debug build
-`AXIOKYN_GUI_TREE=file` writes the elements with their places and sizes.
+the program itself reads. These are for a run in a real window, and the first
+one and the last for a picture too:
+
+| | |
+|---|---|
+| `AXIOKYN_RENDERER` | `cpu`, `opengl` or `vulkan`, whatever the settings say |
+| `AXIOKYN_SCALE_FACTOR` | The scale, whatever the desktop says |
+| `AXIOKYN_FRAME_STATS=1` | How long the frames take, every two seconds; `=each`, each one |
+| `AXIOKYN_FRAME_DUMP=folder` | Keeps them |
+| `AXIOKYN_FULL_REPAINT=1` | Paints all of each one, and not only what changed |
+| `AXIOKYN_EVENTS=1` | Everything the desktop says to the windows |
+| `AXIOKYN_GUI_TREE=file` | Of a debug build: the elements, with their places and sizes |
 
 ## Before giving it to anyone
 
@@ -253,7 +351,8 @@ gives it a scale, `AXIOKYN_FRAME_STATS=1` says how long the frames take,
     tools/sdk install-user        # in the menu, with its icon
     tools/sdk appimage            # the one to publish: smaller, some minutes
 
-After a change to `Cargo.lock`, `tools/sdk licenses --write`. The version is in
+An app that adds a crate of others to `Cargo.toml` runs `tools/sdk licenses
+--write` after it, and its packages carry what they say. The version is in
 the app's `Cargo.toml` and, with what is new, in the AppStream file.
 
 ## Where the SDK has to be

@@ -1,12 +1,9 @@
 [package]
 name = "mkappimage"
-description = "Builds an AppImage: a type 2 runtime followed by a zstd squashfs of the AppDir"
-version = "1.0.0"
+description = "Makes an AppImage of a folder"
+version = "2.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
 
 [workspace]
-
-[dependencies]
-backhand = { version = "0.25", default-features = false, features = ["zstd", "xz", "gzip"] }

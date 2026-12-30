@@ -9,13 +9,6 @@ use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
-#[cfg(target_os = "linux")]
-use zbus::MatchRule;
-#[cfg(target_os = "linux")]
-use zbus::blocking::{Connection, MessageIterator};
-#[cfg(target_os = "linux")]
-use zbus::zvariant::{OwnedValue, Value};
-
 /// What to ask for.
 #[derive(Clone, Debug, Default)]
 pub struct Request {
@@ -27,6 +20,9 @@ pub struct Request {
     pub save_name: Option<String>,
     /// (name, patterns like "*.m3u") shown as the dialog's filters.
     pub filters: Vec<(String, Vec<String>)>,
+    /// The window it goes over, as the system knows it (`Window::known_as`);
+    /// `kit.choose_files` puts it.
+    pub over: String,
 }
 
 type Done = Box<dyn FnOnce(Vec<String>)>;
@@ -76,59 +72,38 @@ fn chosen_paths(uris: &[String], save: bool, to_host: impl Fn(&str) -> String) -
 /// The portal's dialog; None when there is no portal to ask.
 #[cfg(target_os = "linux")]
 fn portal(request: &Request) -> Option<Vec<String>> {
-    let conn = Connection::session().ok()?;
-    let token = format!(
-        "axiokyn{}",
-        std::process::id() ^ (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.subsec_nanos())
-    );
-    let sender = conn.unique_name()?.trim_start_matches(':').replace('.', "_");
-    let handle = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
-    // Listen before asking: the answer may come before the call returns.
-    let rule = MatchRule::builder()
-        .msg_type(zbus::message::Type::Signal)
-        .interface("org.freedesktop.portal.Request")
-        .ok()?
-        .member("Response")
-        .ok()?
-        .path(handle.as_str())
-        .ok()?
-        .build();
-    let mut answers = MessageIterator::for_match_rule(rule, &conn, Some(4)).ok()?;
+    use crate::desktop::portal::Portal;
+    use axiokyn_base::bus::Value;
+    let portal = Portal::new("FileChooser")?;
+    // It is started if it was not running.
+    let version = portal.version()?;
 
-    let mut options: HashMap<&str, Value> = HashMap::new();
-    options.insert("handle_token", Value::from(token.as_str()));
-    options.insert("modal", Value::from(true));
-    let filters: Vec<(String, Vec<(u32, String)>)> = request
-        .filters
-        .iter()
-        .map(|(name, patterns)| (name.clone(), patterns.iter().map(|p| (0u32, p.clone())).collect()))
-        .collect();
-    if !filters.is_empty() {
-        options.insert("filters", Value::from(filters));
+    let mut options = vec![("modal", true.into())];
+    if !request.filters.is_empty() {
+        let pattern = |p: &String| Value::Struct(vec![0u32.into(), p.as_str().into()]);
+        let filter = |(name, patterns): &(String, Vec<String>)| {
+            let patterns = Value::List("(us)".into(), patterns.iter().map(pattern).collect());
+            Value::Struct(vec![name.as_str().into(), patterns])
+        };
+        options.push(("filters", Value::List("(sa(us))".into(), request.filters.iter().map(filter).collect())));
     }
     let method = if let Some(name) = &request.save_name {
-        options.insert("current_name", Value::from(name.as_str()));
+        options.push(("current_name", name.as_str().into()));
         "SaveFile"
     } else {
-        options.insert("multiple", Value::from(request.multiple));
-        options.insert("directory", Value::from(request.directory));
+        options.push(("multiple", request.multiple.into()));
+        // The first two versions have no folders: asking for one would show files.
+        if request.directory && version < 3 {
+            return None;
+        }
+        options.push(("directory", request.directory.into()));
         "OpenFile"
     };
-    conn.call_method(
-        Some("org.freedesktop.portal.Desktop"),
-        "/org/freedesktop/portal/desktop",
-        Some("org.freedesktop.portal.FileChooser"),
-        method,
-        &("", request.title.as_str(), options),
-    )
-    .ok()?;
-    let message = answers.next()?.ok()?;
-    let (response, results): (u32, HashMap<String, OwnedValue>) = message.body().deserialize().ok()?;
-    if response != 0 {
-        return Some(Vec::new()); // cancelled
-    }
-    let uris: Vec<String> =
-        results.get("uris").and_then(|v| Vec::<String>::try_from(v.clone()).ok()).unwrap_or_default();
+    let answer = portal.ask(method, vec![request.over.as_str().into(), request.title.as_str().into()], options)?;
+    let uris: Vec<String> = answer
+        .get("uris")
+        .map(|uris| uris.all().iter().filter_map(Value::text).map(str::to_owned).collect())
+        .unwrap_or_default();
     Some(chosen_paths(&uris, request.save_name.is_some(), crate::desktop::portal::local_path))
 }
 
@@ -187,91 +162,93 @@ fn default_extension(request: &Request) -> Option<String> {
 }
 
 /// Windows' common item dialog (IFileOpenDialog / IFileSaveDialog), on this
-/// thread in its own COM apartment. Paths with forward slashes ("C:/Notes").
+/// thread. Paths with forward slashes ("C:/Notes").
 #[cfg(windows)]
 fn windows_dialog(request: &Request) -> Vec<String> {
-    use windows::Win32::System::Com::{
-        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
-        CoTaskMemFree, CoUninitialize,
-    };
-    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{
-        FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog,
-        FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH,
-    };
-    use windows::core::{HSTRING, Interface, PCWSTR};
+    use axiokyn_base::call;
+    use axiokyn_base::win::com::{Answer, Apartment, CoTaskMemFree, Com, Guid, check};
+    use axiokyn_base::win::{P, text_at, wide};
+    use std::ptr::null_mut;
 
-    fn path_of(item: &IShellItem) -> windows::core::Result<String> {
-        // SAFETY: GetDisplayName hands over a CoTaskMem string, freed here.
+    const OPEN: [Guid; 2] = [
+        Guid::new(0xdc1c5a9c_e88a_4dde_a5a1_60f82a20aef7),
+        Guid::new(0xd57c7288_d4ad_4768_be02_9d969532d960), // IFileOpenDialog
+    ];
+    const SAVE: [Guid; 2] = [
+        Guid::new(0xc0b4e2f3_ba21_4773_8dba_335ec946eb8b),
+        Guid::new(0x84bccd23_5fde_4cdb_aea4_af64b83d78ab), // IFileSaveDialog
+    ];
+    // What is asked of it.
+    const REPLACE: u32 = 2;
+    const FOLDERS: u32 = 0x20;
+    const REAL_FILES: u32 = 0x40;
+    const MANY: u32 = 0x200;
+
+    /// An object that a function of another one writes.
+    fn got(f: impl FnOnce(*mut P) -> Answer) -> Result<Com, Answer> {
+        let mut out = null_mut();
+        let r = f(&mut out);
+        // SAFETY: the system wrote it, for whoever asked.
+        unsafe { Com::got(r, out) }
+    }
+    /// SAFETY: an IShellItem.
+    unsafe fn path_of(item: &Com) -> Result<String, Answer> {
+        const PATH: u32 = 0x8005_8000;
+        let mut at = null_mut::<u16>();
+        // SAFETY: it writes a text that ends in zero, which is ours.
         unsafe {
-            let name = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let text = name.to_string();
-            CoTaskMemFree(Some(name.0 as *const _));
-            Ok(crate::paths::stored_path(&text.map_err(|_| windows::core::Error::empty())?))
+            check(call!(item, 5, PATH => u32, &mut at => *mut *mut u16))?;
+            let text = text_at(at);
+            CoTaskMemFree(at.cast());
+            Ok(crate::paths::stored_path(&text.to_string_lossy()))
         }
     }
 
-    // SAFETY: COM calls on this thread's own apartment; every string handed
-    // to the dialog outlives the call that reads it.
-    unsafe {
-        let initialised = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
-        let chosen = (|| -> windows::core::Result<Vec<String>> {
-            let save = request.save_name.is_some();
-            let dialog: IFileDialog = if save {
-                CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.cast()?
-            } else {
-                CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?.cast()?
-            };
-            let mut options = dialog.GetOptions()? | FOS_FORCEFILESYSTEM;
-            if request.directory {
-                options |= FOS_PICKFOLDERS;
-            }
-            if request.multiple && !save {
-                options |= FOS_ALLOWMULTISELECT;
-            }
-            if save {
-                options |= FOS_OVERWRITEPROMPT;
-            }
-            dialog.SetOptions(options)?;
+    let _apartment = Apartment::new();
+    let save = request.save_name.is_some();
+    let text = |t: &str| wide(t);
+    // SAFETY: the functions of IFileDialog, by their number; every text and
+    // list lives longer than the call that reads it.
+    let chosen = unsafe {
+        (|| -> Result<Vec<String>, Answer> {
+            let [kind, face] = if save { SAVE } else { OPEN };
+            let dialog = Com::create(&kind, &face)?;
+            let mut how = 0;
+            check(call!(dialog, 10, &mut how => *mut u32))?;
+            how |= REAL_FILES;
+            how |= if request.directory { FOLDERS } else { 0 };
+            how |= if save { REPLACE } else { 0 };
+            how |= if request.multiple && !save { MANY } else { 0 };
+            check(call!(dialog, 9, how => u32))?;
             if !request.title.is_empty() {
-                dialog.SetTitle(&HSTRING::from(request.title.as_str()))?;
+                check(call!(dialog, 17, text(&request.title).as_ptr() => *const u16))?;
             }
-            let names: Vec<HSTRING> = request.filters.iter().map(|(n, _)| HSTRING::from(n.as_str())).collect();
-            let specs: Vec<HSTRING> = request.filters.iter().map(|(_, p)| HSTRING::from(windows_spec(p))).collect();
-            let filters: Vec<COMDLG_FILTERSPEC> = names
-                .iter()
-                .zip(&specs)
-                .map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) })
-                .collect();
+            let filters: Vec<_> = request.filters.iter().map(|(n, p)| [text(n), text(&windows_spec(p))]).collect();
+            let filters: Vec<_> = filters.iter().map(|f| [f[0].as_ptr(), f[1].as_ptr()]).collect();
             if !filters.is_empty() && !request.directory {
-                dialog.SetFileTypes(&filters)?;
+                let (count, all) = (filters.len() as u32, filters.as_ptr());
+                check(call!(dialog, 4, count => u32, all => *const [*const u16; 2]))?;
             }
             if let Some(ext) = default_extension(request) {
-                dialog.SetDefaultExtension(&HSTRING::from(ext))?;
+                check(call!(dialog, 22, text(&ext).as_ptr() => *const u16))?;
             }
             if let Some(name) = &request.save_name {
-                dialog.SetFileName(&HSTRING::from(name.as_str()))?;
+                check(call!(dialog, 15, text(name).as_ptr() => *const u16))?;
             }
-            if dialog.Show(None).is_err() {
-                return Ok(Vec::new()); // cancelled (or no dialog to show)
+            // Until the person ends: an error is that nothing was chosen.
+            let over = request.over.parse().unwrap_or(0usize) as P;
+            check(call!(dialog, 3, over => P))?;
+            if save || !request.multiple {
+                let item = got(|out| call!(dialog, 20, out => *mut P))?;
+                return Ok(vec![path_of(&item)?]);
             }
-            if request.multiple && !save {
-                let open: IFileOpenDialog = dialog.cast()?;
-                let items = open.GetResults()?;
-                let mut paths = Vec::new();
-                for i in 0..items.GetCount()? {
-                    paths.push(path_of(&items.GetItemAt(i)?)?);
-                }
-                Ok(paths)
-            } else {
-                Ok(vec![path_of(&dialog.GetResult()?)?])
-            }
-        })();
-        if initialised {
-            CoUninitialize();
-        }
-        chosen.unwrap_or_default()
-    }
+            let items = got(|out| call!(dialog, 27, out => *mut P))?;
+            let mut count = 0;
+            check(call!(items, 7, &mut count => *mut u32))?;
+            (0..count).map(|i| path_of(&got(|out| call!(items, 8, i => u32, out => *mut P))?)).collect()
+        })()
+    };
+    chosen.unwrap_or_default()
 }
 
 #[cfg(test)]

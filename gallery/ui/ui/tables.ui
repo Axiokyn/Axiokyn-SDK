@@ -1,0 +1,35 @@
+import { TablePane, GridPane, Theme } from "@kit";
+import { Gallery } from "state.ui";
+
+// A table: a click on a title sorts it, its edge makes the column wider, it
+// can be carried to another place, and a right click says which ones show.
+export component TablesPage is Box {
+    TablePane {
+        name: "files";
+        focus-on-create: true;
+        menu: "file";
+        columns: [
+            { id: "name", title: @say("Gallery" => "Name"), width: 240px, least: 120px, fills: true },
+            { id: "kind", title: @say("Gallery" => "Kind"), width: 110px, dim: true },
+            { id: "state", title: @say("Gallery" => "State"), width: 110px },
+            { id: "size", title: @say("Gallery" => "Size"), width: 90px, right: true, figures: true, dim: true },
+            { id: "changed", title: @say("Gallery" => "Changed"), width: 110px, right: true, figures: true, dim: true },
+            { id: "folder", title: @say("Gallery" => "Folder"), width: 160px, dim: true, hidden: true },
+        ];
+        rows: Gallery.files;
+    }
+}
+
+// Tiles: as many side by side as fit.
+export component TilesPage is Box {
+    GridPane {
+        x: 5px;
+        y: 5px;
+        width: parent.width - 5px;
+        height: parent.height - 5px;
+        name: "albums";
+        movable: true;
+        focus-on-create: true;
+        tiles: Gallery.albums;
+    }
+}

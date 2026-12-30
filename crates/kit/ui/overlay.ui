@@ -4,7 +4,7 @@
 
 import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
-import { Shell, Overlay, Menus, MenuEntry, Dialogs, Drops } from "shared.ui";
+import { Shell, Overlay, Menus, MenuEntry, Dialogs, Drops, Panes } from "shared.ui";
 import { UiText, Label, Button, TextField } from "controls.ui";
 
 // --- Menus ----------------------------------------------------------------------
@@ -27,6 +27,12 @@ component MenuRow is Box {
     given <bool> hot;
     callback hovered();
     callback picked();
+    reader-role: root.entry.separator ? Role.none : Role.menu-item;
+    reader-name: root.entry.text;
+    reader-about: root.entry.hint;
+    reader-enabled: root.live;
+    reader-current: root.hot;
+    reader-press => { root.picked(); }
     height: root.entry.separator ? 9px : Theme.menu-row-height;
     own <bool> live: root.entry.enabled && !root.entry.separator;
     own <color> ink: !root.entry.enabled ? Theme.text-faint : root.entry.danger ? Theme.bad
@@ -140,6 +146,7 @@ component MenuCard is Box {
 
 export component MenuLayer is Box {
     if Menus.open: Box {
+        reader-role: menu;
         // A click outside closes it (and does nothing else).
         Touch {
             mouse(e) => {
@@ -202,6 +209,8 @@ export component Sheet is Box {
             reject
         }
         card := Box {
+            reader-role: dialog;
+            reader-name: root.title;
             own <length> w: min(root.widest, root.width - 24px);
             x: floor((root.width - self.w) / 2 / 1px) * 1px;
             y: floor((root.height - self.height) / 2 / 1px) * 1px;
@@ -271,6 +280,7 @@ export component DialogLayer is Box {
 
 export component TipLayer is Box {
     if Overlay.tip-owner >= 0 && Overlay.tip-text != "": Box {
+        reader-role: tip;
         own <length> below: Overlay.tip-y + Overlay.tip-height + 6px;
         x: round(clamp(Overlay.tip-x + Overlay.tip-width / 2 - self.width / 2, 4px, max(4px, root.width - self.width - 4px)) / 1px) * 1px;
         y: round((self.below + self.height + 4px > root.height ? Overlay.tip-y - self.height - 6px : self.below) / 1px) * 1px;
@@ -295,6 +305,7 @@ export component TipLayer is Box {
 export component MessageLayer is Box {
     given <length> above: 0px;           // what is under the page (the status bar)
     if Shell.message != "": Box {
+        reader-role: alert;
         own <length> most: max(0px, root.width - 24px);
         x: round((root.width - self.width) / 2 / 1px) * 1px;
         y: root.height - root.above - 14px - self.height;
@@ -318,6 +329,28 @@ export component MessageLayer is Box {
             wrap: words;
             align-across: center;
             align-down: center;
+        }
+    }
+}
+
+// The rows carried from a list, by the pointer.
+export component CarryLayer is Box {
+    if Panes.carrying != "": Box {
+        x: round(clamp(Panes.carry-x + 12px, 0px, max(0px, root.width - self.width)) / 1px) * 1px;
+        y: round(clamp(Panes.carry-y + 14px, 0px, max(0px, root.height - self.height)) / 1px) * 1px;
+        width: min(240px, what.wanted-width + 20px);
+        height: 28px;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        border-width: 1px;
+        border-color: Theme.accent;
+        what := UiText {
+            x: 10px;
+            width: parent.width - 20px;
+            text: Panes.carry-text;
+            font-size: 12px;
+            font-weight: 500;
+            overflow: cut-short;
         }
     }
 }

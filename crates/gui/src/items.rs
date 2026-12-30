@@ -134,10 +134,8 @@ impl Tree {
     }
 
     fn wrap(&self, node: u32) -> Wrap {
-        if self.node(node).class == item::FIELD {
-            return Wrap::No;
-        }
-        match self.num(node, item::text::WRAP) as u32 {
+        let input = self.node(node).class == item::FIELD;
+        match self.num(node, if input { item::input::WRAP } else { item::text::WRAP }) as u32 {
             1 => Wrap::Word,
             2 => Wrap::Char,
             _ => Wrap::No,
@@ -208,13 +206,14 @@ impl Tree {
     fn text_size(self: &Rc<Self>, node: u32, vertical: bool, across: f32) -> Room {
         let input = self.node(node).class == item::FIELD;
         let wrap = self.wrap(node);
+        let width = if input { item::input::WIDTH } else { item::text::WIDTH };
         if vertical {
             let height = if wrap == Wrap::No {
                 let text = self.string(node, item::text::TEXT);
                 let line = if text.contains('\n') { None } else { text::line_height(&self.style(node)) };
                 line.unwrap_or_else(|| self.with_text(node, |t| t.size(None)[1]))
             } else {
-                let w = if across >= 0.0 { across } else { self.num(node, item::text::WIDTH) };
+                let w = if across >= 0.0 { across } else { self.num(node, width) };
                 self.with_text(node, |t| t.size(Some(w))[1])
             };
             return asks(height.ceil(), height.ceil());
@@ -303,7 +302,8 @@ impl Tree {
                     return Look::None;
                 }
                 let tint = color(image::RECOLOR);
-                Look::Picture(Rc::new(Picture { image, tint, fit: fit(self.num(node, image::FIT)) }))
+                let (fit, turn) = (fit(self.num(node, image::FIT)), self.num(node, image::TURN));
+                Look::Picture(Rc::new(Picture { image, tint, fit, turn }))
             }
             PATH => {
                 let Value::Path(outline) = self.value(node, path::ELEMENTS) else { return Look::None };

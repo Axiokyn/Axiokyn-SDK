@@ -1,22 +1,49 @@
-import { ListPane, ListRow, EmptyState, Button, IconButton, Icons, Shell } from "@kit";
+import { ListPane, ListRow, DropTarget, EmptyState, Button, UiText, Icons, Theme } from "@kit";
 import { Gallery } from "state.ui";
 
-// A long list: only the rows in sight exist.
+// A long list: only the rows in sight exist. With a name, the kit picks its
+// rows, opens them and carries them (Kit::pane, in Rust).
 export component ListsPage is Box {
     if Gallery.items.length > 0: ListPane {
         y: 8px;
-        height: parent.height - 8px;
-        for item in Gallery.items: ListRow {
+        height: parent.height - 8px - 64px;
+        name: "documents";
+        count: Gallery.items.length;
+        row-height: Theme.tall-row-height;
+        movable: Gallery.search == "";
+        menu: "item";
+        focus-on-create: true;
+        for item[i] in Gallery.items: ListRow {
+            pane: "documents";
+            index: i;
             text: item.name;
             detail: item.detail;
             note: item.size;
             has-icon: true;
             icon: Icons.file;
-            selected: Gallery.selected == item.id;
-            menu: "item";
-            about: item.id;
-            clicked => { Gallery.selected = item.id; }
-            opened => { Gallery.opened(item.id); }
+        }
+    }
+    if Gallery.items.length > 0: DropTarget {
+        x: 12px;
+        y: parent.height - 56px;
+        width: parent.width - 24px;
+        height: 44px;
+        from: "documents";
+        id: "box";
+        corner: Theme.radius;
+        Box {
+            roundness: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            UiText {
+                x: 16px;
+                width: parent.width - 32px;
+                text: @say("Gallery" => "Rows can be carried to another place, here, or to Tables in the side panel");
+                font-size: 12px;
+                color: Theme.text-dim;
+                align-across: center;
+                overflow: cut-short;
+            }
         }
     }
     if Gallery.items.length == 0: EmptyState {

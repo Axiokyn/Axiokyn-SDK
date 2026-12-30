@@ -11,6 +11,7 @@ use crate::settings::Settings;
 pub const DEFAULTS: &[(&str, &str)] = &[
     ("general/language", ""),
     ("general/closeToTray", "false"),
+    ("general/renderer", "cpu"),
     ("appearance/skin", "Axiokyn"),
     ("appearance/accent", ""),
     ("appearance/invertedSkins", ""),

@@ -1,0 +1,111 @@
+import {
+    ScrollPage, Card, Row, Line, Fader, Stepper, Pills, Swatches, Rating, Graph, Sparkline, Fold, Facts, SidePanel,
+    UiText, Label, Icons, Theme,
+} from "@kit";
+import { Gallery } from "state.ui";
+
+export component MorePage is Box {
+    own <bool> panel: true;
+    ScrollPage {
+        x: 0px;
+        width: parent.width - (root.panel ? 240px : 0px);
+        Card {
+            title: @say("Gallery" => "Processor");
+            subtitle: @say("Gallery" => "A Graph: one line, its scale, and what the pointer is over.");
+            icon: Icons.chart;
+            Graph {
+                height: 170px;
+                values: Gallery.load;
+                to: 100;
+                suffix: " %";
+                scale: ["100 %", "50 %", "0 %"];
+                lines: 5;
+                times: [@say("Gallery" => "60 s"), @say("Gallery" => "30 s"), @say("Gallery" => "now")];
+            }
+            Row {
+                title: @say("Gallery" => "The line alone");
+                Sparkline { width: 120px; height: 28px; values: Gallery.load; to: 100; }
+            }
+        }
+        Card {
+            title: @say("Gallery" => "How much and which ones");
+            icon: Icons.sliders;
+            Pills {
+                items: Gallery.shown;
+                toggled(value, on) => { Gallery.pill(value, on); }
+            }
+            Row {
+                title: @say("Gallery" => "Stepper");
+                Stepper {
+                    value: Gallery.copies;
+                    from: 1;
+                    to: 99;
+                    edited(v) => { Gallery.copies = v; }
+                }
+            }
+            Row {
+                title: @say("Gallery" => "Rating");
+                Rating { value: Gallery.stars; picked(n) => { Gallery.stars = n; } }
+            }
+            Row {
+                title: @say("Gallery" => "Swatches");
+                Swatches {
+                    colours: [
+                        { tone: #8f7dff, value: "violet", text: @say("Gallery" => "Violet") },
+                        { tone: #1ed760, value: "green", text: @say("Gallery" => "Green") },
+                        { tone: #f5a524, value: "amber", text: @say("Gallery" => "Amber") },
+                        { tone: #ffffff, value: "white", text: @say("Gallery" => "White") },
+                        { tone: #101014, value: "black", text: @say("Gallery" => "Black") },
+                    ];
+                    current: Gallery.colour;
+                    picked(c) => { Gallery.colour = c; }
+                }
+            }
+            Row {
+                title: @say("Gallery" => "Faders");
+                description: @say("Gallery" => "From the middle, both ways; a double click goes back to it.");
+                Line {
+                    for v in Gallery.bands: Fader {
+                        height: 120px;
+                        value: v;
+                        from: -12;
+                        to: 12;
+                        step: 0.5;
+                        origin: 0;
+                        moved(n) => { v = n; }
+                    }
+                }
+            }
+        }
+        Card {
+            title: @say("Gallery" => "What opens and closes");
+            icon: Icons.chevron-down;
+            Fold {
+                title: @say("Gallery" => "Details");
+                note: "2";
+                Label { text: @say("Gallery" => "What a Fold has inside shows while it is open."); }
+                Label { text: @say("Gallery" => "The app keeps `open`, if it is to be kept."); color: Theme.text-dim; }
+            }
+            Fold {
+                title: @say("Gallery" => "Advanced");
+                open: false;
+                Label { text: @say("Gallery" => "What a Fold has inside shows while it is open."); }
+            }
+        }
+    }
+    if root.panel: SidePanel {
+        x: parent.width - self.width;
+        width: 240px;
+        title: @say("Gallery" => "Properties");
+        closed => { root.panel = false; }
+        Facts {
+            names: 80px;
+            facts: [
+                { name: @say("Gallery" => "Name"), value: "document-27.txt" },
+                { name: @say("Gallery" => "Kind"), value: @say("Gallery" => "Document") },
+                { name: @say("Gallery" => "Size"), value: "112 KB" },
+                { name: @say("Gallery" => "Folder"), value: "/home/axiokyn/documents/a folder with a long name" },
+            ];
+        }
+    }
+}

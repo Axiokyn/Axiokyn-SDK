@@ -1,8 +1,9 @@
 # The interface engine
 
 An app's interface is designed in `.ui` files, compiled by `crates/gui-build`
-and drawn by `crates/gui`. It is Sonkore's engine, with what the kit needed
-added: libraries (`@kit`), and `@inside` given on to another component.
+and drawn by `crates/gui`, which stands on `crates/base`. It began as Sonkore's
+engine. All of it is own code: on Linux nothing else is built into an app; on
+Windows, only what is said [below](#what-comes-from-outside).
 
 ## How it works
 
@@ -33,14 +34,52 @@ stops the build with its file, line and column.
 | `graph`, `eval`, `anim`, `timer` | Properties that know what they depend on, the design's code, animations and timers |
 | `tree`, `model`, `layout`, `items` | Windows, popups and rows; where each element goes |
 | `paint`, `draw`, `text`, `path`, `image` | What changed since the last frame, and its pixels |
+| `gpu` | The same pixels made by the graphics card, with OpenGL or Vulkan |
 | `pointer`, `scroll` | Mouse, wheel and touch: who hears them, and what moves |
 | `input`, `field` | Keyboard and focus, texts that are written |
-| `host` | The windows on the desktop (winit, softbuffer), clipboard, screen reader (AccessKit) |
+| `reader` | What a screen reader is told of a window |
+| `native` | The windows of each desktop, the mouse, the keyboard, the clipboard and what is dragged: `wayland`, `x11`, `windows` |
+| `host` | The app's windows on them, and screen readers: `atspi` on Linux, `uia` on Windows |
 | `platform` | The same windows without a screen, for the pictures of the tests |
 
 Each frame: `graph::advance` (time), the timers, the change handlers, and
 `Window::prepare`, which gives the areas that changed; `Window::paint` paints
 only those.
+
+### What it stands on
+
+`crates/base` has no window and no design in it, and an app can use it too, as
+`kit::base`:
+
+| Part | What it does |
+|---|---|
+| `unicode` | Where a letter, a word and a line end, which way each one is read, its alphabet; Unicode 17 |
+| `font`, `fonts` | OpenType files: letters into glyphs, their places and their drawings, in colours too; and the fonts of the system |
+| `path`, `raster`, `svg` | Shapes, their pixels, and drawings in SVG files |
+| `picture`, `png`, `deflate` | Pictures: PNG, JPEG, WebP, GIF and BMP are read, and PNG written |
+| `bus` | D-Bus: notifications, the panel's icon, portals, one instance (Linux) |
+| `win` | What Windows is asked: COM, the registry, a window nobody sees (Windows) |
+| `library`, `map`, `url` | The system's libraries, files read where they are, `file://` addresses |
+
+### Who paints
+
+The processor, unless something else is said: it takes the least memory, and
+as only what changed is painted it is quick. With the graphics card
+(`general/renderer`, a row of Settings › General) the pixels are the same but
+for what each card rounds: at most 3 of 255. It helps where all of a very
+large window changes many times a second. OpenGL ES 3 or OpenGL 3.3, or Vulkan
+1.0; their libraries are opened when a window asks, and if the card cannot, the
+processor paints and the console says why.
+
+### What comes from outside
+
+No crates, on either system. What each one has is used as it is:
+
+- **Linux:** the system's own libraries, opened while running: Wayland's or
+  X11's, xkbcommon (what the keys write), fontconfig (which fonts there are)
+  and, only when they paint, EGL or Vulkan.
+- **Windows** (10 version 1703, or later): its own functions, named where they
+  are used. The texts, the pictures and the painting are the same as on Linux.
 
 ## What a design can have
 
@@ -81,7 +120,8 @@ export component Greeting is Box {
 - **Animations** have a `duration` and a `curve`: `even`, or `slowing` towards
   the end.
 - **Not there**, and an error: grids, plurals in `@say`, a text, a field or a
-  window without its colors, and a size in percent of what a layout places.
+  window without its colors, a size in percent of what a layout places, and
+  `turn` in anything but an `Image`.
 
 ### Sizes and places nobody says
 
@@ -96,11 +136,60 @@ export component Greeting is Box {
   `align` other than `stretch`, what is left over stays empty.
 - `opacity`, `visible` and `clip` count for an element and all that is inside.
 
+### Texts
+
+The name of a family can also ask for something its font can do, by its
+OpenType name: `font-family: "Inter:tnum"` has all the figures as wide, and
+`"Inter:tnum,zero"` would ask for two things. A font without them is used as
+it is. The fonts of the kit keep `tnum` and what every text uses.
+
+A letter the font does not have is taken from one of the system, emoji in
+their colours. Any alphabet can be written: what is read from the right, what
+is joined, what goes over or under. It comes out as with HarfBuzz, which nearly
+every other program uses. What is left out:
+
+- Thai, Lao, Khmer and Burmese have no spaces between words, and finding them
+  takes a dictionary: lines are cut between syllables.
+- Texts from top to bottom, and the rules of a language when they are not the
+  ones of its alphabet.
+- Fonts that only have Apple's tables or the old codes for Thai, Burmese as
+  Zawgyi writes it, the Arabic of fonts without rules for it, and the Syriac
+  mark that is stretched over a word.
+- Letters are not fitted to the pixels (no hinting); they are placed by
+  quarters of one.
+
+### Screen readers
+
+Texts and fields are told as they are. What something else is, the design
+says; the pieces of the kit do it already.
+
+```
+Box {
+    reader-role: button;                 // what it is
+    reader-name: @say("Notes" => "New"); // if its texts do not say it
+    reader-enabled: root.enabled;
+    reader-press => { root.add(); }      // what pressing it does
+}
+```
+
+| | |
+|---|---|
+| `reader-role` | `none` (nor what is inside), `button`, `checkbox`, `switch`, `radio`, `choice`, `tab`, `tabs`, `list`, `row`, `table`, `image`, `slider`, `progress`, `link`, `menu`, `menu-item`, `heading`, `text`, `group`, `dialog`, `alert`, `tip` |
+| `reader-name`, `reader-about`, `reader-value` | What it is called, what more there is to say, and what it has now |
+| `reader-checked`, `reader-selected`, `reader-open`, `reader-enabled` | How it is |
+| `reader-now`, `reader-least`, `reader-most`, `reader-step` | The amount of a `slider` or a `progress` |
+| `reader-current` | Of a list or a menu with the keyboard, the one it is at |
+| `reader-press`, `reader-move-to(v)` | What a reader can do with it |
+
+A control without a name is called as the `group` around it. Nothing is worked
+out until there is a reader.
+
 ## How it is checked
 
-Both crates have tests (`crates/gui-build/tests/designs.rs` compiles small
-designs and runs them without a screen), and `tools/check.sh` draws every page
-of the gallery. `cargo run -p axiokyn-kit-build --example check` reads a design
+The crates have tests (`crates/gui-build/tests/designs.rs` compiles small
+designs and runs them without a screen; the tables of Unicode are tried with
+the ones it publishes, `tools/unicode.py --test`), and `tools/check.sh` draws
+every page of the gallery, by the processor, OpenGL and Vulkan. `cargo run -p axiokyn-kit-build --example check` reads a design
 in less than a second and says what is wrong with it.
 
 ## Worth knowing
@@ -116,5 +205,6 @@ in less than a second and says what is wrong with it.
 - A letter being composed (accents, input methods) does not widen its field
   until it is written.
 - Redoing leaves the caret after what was redone.
-- A screen reader is not told of pictures, which have no name to say.
+- A screen reader is not told of a picture without a `reader-role: image` and
+  a name.
 - A partial repaint paints exactly what a whole one would.

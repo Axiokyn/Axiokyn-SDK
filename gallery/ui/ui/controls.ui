@@ -1,6 +1,6 @@
 import {
     ScrollPage, Card, Row, Line, Button, IconButton, Switch, CheckBox, Segmented, ComboBox, Slider, UiText,
-    TextField, NumberField, SearchField, Badge, ProgressBar, Spinner, Link, Theme, Icons,
+    TextField, TextArea, NumberField, SearchField, Badge, ProgressBar, Spinner, Link, Theme, Icons,
 } from "@kit";
 import { Gallery } from "state.ui";
 
@@ -116,6 +116,11 @@ export component ControlsPage is ScrollPage {
         Row {
             title: @say("Gallery" => "Text");
             TextField { width: 260px; placeholder: @say("Gallery" => "Title"); text <-> Gallery.title; }
+        }
+        Row {
+            title: @say("Gallery" => "Text of many lines");
+            description: @say("Gallery" => "It scrolls when it does not fit.");
+            TextArea { width: 260px; lines: 3; placeholder: @say("Gallery" => "Notes"); text <-> Gallery.notes; }
         }
         Row {
             title: @say("Gallery" => "Text that is wrong");

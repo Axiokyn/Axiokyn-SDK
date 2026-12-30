@@ -10,18 +10,83 @@
 //! Windows has no portal: every path is already the real one.
 
 #[cfg(target_os = "linux")]
+use axiokyn_base::bus::{Bus, Message, Signals, To, Value};
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::sync::Mutex;
+
+use super::url::{clean_path, is_local_file, to_local_file};
+
+/// One of the portals: what the desktop does for the programs, whichever it
+/// is.
 #[cfg(target_os = "linux")]
-use std::time::Duration;
+pub struct Portal {
+    pub bus: Bus,
+    /// The own name of who answers.
+    pub owner: String,
+    pub interface: String,
+}
 
 #[cfg(target_os = "linux")]
-use super::bus::Bus;
-use super::url::{clean_path, is_local_file, to_local_file};
+impl Portal {
+    const NAME: &str = "org.freedesktop.portal.Desktop";
+    const PATH: &str = "/org/freedesktop/portal/desktop";
+
+    /// "FileChooser", on a connection of its own.
+    pub fn new(interface: &str) -> Option<Self> {
+        let bus = Bus::session().ok()?;
+        let mut portal = Self { bus, owner: String::new(), interface: format!("org.freedesktop.portal.{interface}") };
+        // With the answer, it has started, and it has an owner.
+        portal.version()?;
+        portal.owner = portal.bus.owner(Self::NAME)?;
+        Some(portal)
+    }
+    pub fn to(&self) -> To<'_> {
+        To { name: Self::NAME, path: Self::PATH, interface: &self.interface }
+    }
+    pub fn version(&self) -> Option<i64> {
+        self.bus.property(self.to(), "version").ok()?.int()
+    }
+
+    /// The end of a path of its own, which the portal puts after who asks.
+    pub fn token() -> String {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static ASKED: AtomicU32 = AtomicU32::new(0);
+        format!("axiokyn{}_{}", std::process::id(), ASKED.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// Asks for something that the person may have to answer, for as long as
+    /// they take; the options go last. Nothing if it cannot be asked for, and
+    /// an empty answer if they did not want.
+    pub fn ask(&self, method: &str, mut with: Vec<Value>, options: Vec<(&str, Value)>) -> Option<Value> {
+        let token = Self::token();
+        let sender = self.bus.name()?.trim_start_matches(':').replace('.', "_");
+        // Listening before asking: the answer may come before the call returns.
+        let (tx, answer) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        let response = Signals {
+            from: self.owner.clone(),
+            path: format!("{}/request/{sender}/{token}", Self::PATH),
+            interface: "org.freedesktop.portal.Request".into(),
+            name: "Response".into(),
+            ..Signals::default()
+        };
+        let heard = move |_: &Bus, m: &Message| {
+            let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(m.body.clone());
+        };
+        self.bus.listen(response, heard).ok()?;
+        with.push(Value::map(options.into_iter().chain([("handle_token", token.as_str().into())])));
+        self.bus.call(self.to(), method, with).ok()?;
+        // It ends too if the bus goes.
+        let mut body = answer.recv().ok()?.into_iter();
+        let good = body.next()?.int() == Some(0);
+        body.next().filter(|_| good).or_else(|| Some(Value::map([])))
+    }
+}
 
 /// A document portal path split up: `/run/user/<uid>/doc/<id>/<name>[/inside]`
 /// (or `/run/flatpak/doc/…`) gives `(id, inside)`, where `<name>` is the
@@ -123,18 +188,15 @@ fn document_host(id: &str) -> Option<PathBuf> {
 
 #[cfg(target_os = "linux")]
 fn ask_portal(id: &str) -> Option<PathBuf> {
-    let conn = Bus::Session.connect(Duration::from_secs(2)).ok()?;
-    let reply = conn
-        .call_method(
-            Some("org.freedesktop.portal.Documents"),
-            "/org/freedesktop/portal/documents",
-            Some("org.freedesktop.portal.Documents"),
-            "GetHostPaths",
-            &(vec![id],),
-        )
-        .ok()?;
-    let paths: HashMap<String, Vec<u8>> = reply.body().deserialize().ok()?;
-    host_from_bytes(paths.get(id)?)
+    use super::bus::{Bus, To, Value};
+    const NAME: &str = "org.freedesktop.portal.Documents";
+    let to = To { name: NAME, path: "/org/freedesktop/portal/documents", interface: NAME };
+    let wait = std::time::Duration::from_secs(2);
+    let paths = Bus::session().ok()?.call_within(wait, to, "GetHostPaths", vec![Value::texts([id])]).ok()?;
+    match paths.first()?.get(id)? {
+        Value::Bytes(path) => host_from_bytes(path),
+        _ => None,
+    }
 }
 
 /// The portal's `ay` path, which ends in a NUL.

@@ -5,11 +5,14 @@
 
 use std::time::Duration;
 
+use axiokyn_kit::desktop::autostart;
 use axiokyn_kit::settings::Value;
 use axiokyn_kit::{i18n, look, startup};
 
 use super::frame::{Frame, KitWindow};
-use super::{Kit, Question, gui, tr};
+use gui::Handle;
+
+use super::{Kit, Question, gui, tr, trf};
 
 impl Kit {
     pub fn flag(&self, key: &str) -> bool {
@@ -110,20 +113,56 @@ impl Kit {
         let settings = self.0.settings.borrow();
         let language = i18n::differs_from_loaded(&settings.text("general/language", ""));
         let scale = (look::scale(&settings) - startup::applied_scale()).abs() > 1e-6;
+        let painter = startup::renderer(&settings) != self.0.renderer;
         // The engine asks for the settings again below: not borrowed then.
         drop(settings);
-        let text = match (language, scale) {
-            (true, true) => tr("Kit", "Restart to see the new language and interface scale."),
-            (true, false) => tr("Kit", "Restart to see the new language."),
-            (false, true) => tr("Kit", "Restart to see the new interface scale."),
-            (false, false) => String::new(),
+        let text = match (language, scale, painter) {
+            (false, false, false) => String::new(),
+            (true, false, false) => tr("Kit", "Restart to see the new language."),
+            (false, true, false) => tr("Kit", "Restart to see the new interface scale."),
+            (false, false, true) => tr("Kit", "Restart to have the windows painted that way."),
+            _ => tr("Kit", "Restart to see the changes."),
         };
         let has_tray = self.0.tray.available.get();
         frame.with(|v| {
             v.prefs.set_restart_text(text.into());
             v.prefs.set_has_tray(has_tray);
+            v.prefs.set_painter(self.painter().into());
+            v.prefs.set_can_autostart(self.info().autostart);
+            v.prefs.set_autostart(!self.0.offscreen && self.info().autostart && autostart::is_on());
+            self.fill_shortcuts(&v.prefs);
             v.prefs.set_revision(v.prefs.get_revision().wrapping_add(1));
         });
+    }
+
+    /// Whether the session starts the app (also Settings › General, with
+    /// `AppInfo::autostart`).
+    pub fn starts_with_session(&self) -> bool {
+        autostart::is_on()
+    }
+    pub fn set_autostart(&self, on: bool) {
+        if !self.0.offscreen
+            && let Err(e) = autostart::set(on)
+        {
+            self.message(&trf("Kit", "It could not be changed: {0}", &[&e.to_string()]));
+        }
+        for frame in self.0.frames.borrow().iter() {
+            self.fill_prefs(frame);
+        }
+    }
+
+    /// The line under Settings › General › Windows painted by: what paints
+    /// them now.
+    fn painter(&self) -> String {
+        use gui::Renderer;
+        use gui::native::DesktopWindow;
+        match self.window().window().painter() {
+            Some((Renderer::Memory, _)) if self.0.renderer != Renderer::Memory => {
+                tr("Kit", "The graphics card could not be used: the processor paints them.")
+            }
+            Some((kind, card)) if kind != Renderer::Memory => trf("Kit", "Now: {0}.", &[&card]),
+            _ => tr("Kit", "The processor needs the least memory. A graphics card is faster on very large screens."),
+        }
     }
 
     pub(super) fn connect_prefs<C: KitWindow>(&self, window: &C) {
@@ -151,6 +190,9 @@ impl Kit {
         prefs.on_set_text(move |key, text| f((key, text)));
         let f = self.hook(|kit, (key, value): (gui::SharedText, f32)| kit.set_number(&key, shortest(value)));
         prefs.on_set_number(move |key, value| f((key, value)));
+        let f = self.hook(|kit, on| kit.set_autostart(on));
+        prefs.on_set_autostart(f);
+        self.connect_shortcuts(window);
         let f = self.hook(|kit, ()| kit.ask_to_restore());
         prefs.on_restore_defaults(move || f(()));
         let f = self.hook(|kit, index| kit.pick_skin(index));

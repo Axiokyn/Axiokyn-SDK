@@ -3,8 +3,9 @@
 #   cargo install cargo-deny --locked
 #   cargo deny check                 # everything
 #   cargo deny check licenses        # one section (advisories, bans, sources)
-# The SDK is GPL-3.0-or-later: every dependency's license has to be one a
-# GPL-3.0 program can include.
+# The SDK has no crates of others: this is for the apps that add some. It is
+# GPL-3.0-or-later, and every license has to be one a GPL-3.0 program can
+# include.
 
 [graph]
 # The two platforms it builds for (Linux-only and Windows-only crates both count).
@@ -20,30 +21,23 @@ feature-depth = 1
 
 [advisories]
 # RUSTSEC advisories: vulnerabilities fail; unmaintained crates are reported
-# for the dependencies used directly ("workspace"), not for every
-# crate deep in winit's tree.
+# for the dependencies used directly ("workspace"), not for every one deep in
+# the tree.
 unmaintained = "workspace"
 yanked = "warn"
 ignore = [
-    # Unmaintained, not vulnerable. It only reads the fonts bundled in the
-    # binary (crates/kit/src/metrics.rs: widths of the texts), never
-    # a file from the user. To replace with skrifa when convenient.
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads only the SDK's own bundled fonts" },
 ]
 
 [licenses]
-# GPL-3.0-compatible licenses, only those the tree uses (an unused entry is a
-# warning). Others a new dependency may bring and that are fine to add:
-# MPL-2.0, LGPL-2.1-or-later, LGPL-3.0-or-later, MIT-0, OFL-1.1, Unicode-DFS-2016,
-# CC0-1.0, CDLA-Permissive-2.0, bzip2-1.0.6. Never: GPL-2.0-only, AGPL, SSPL, proprietary.
+# GPL-3.0-compatible licenses, the most common ones. Others a new dependency
+# may bring and that are fine to add:
+# BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MPL-2.0, LGPL-2.1-or-later,
+# LGPL-3.0-or-later, MIT-0, OFL-1.1, Unicode-DFS-2016, CC0-1.0,
+# CDLA-Permissive-2.0, bzip2-1.0.6. Never: GPL-2.0-only, AGPL, SSPL, proprietary.
 allow = [
     "GPL-3.0-or-later",
     "MIT",
     "Apache-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "BSL-1.0",
-    "ISC",
     "Zlib",
     "Unicode-3.0",
 ]
@@ -52,15 +46,14 @@ exceptions = [
 ]
 
 [licenses.private]
-# The SDK's own crates (and the patched vendor/ copies) are path
-# dependencies: their licenses are checked like any other.
+# The SDK's own crates are path dependencies: their licenses are checked like
+# any other.
 ignore = false
 registries = [
 ]
 
 [bans]
-# Two versions of one crate are common in a GUI stack (windows-sys, bitflags…):
-# reported, not fatal.
+# Two versions of one crate are common: reported, not fatal.
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
@@ -76,8 +69,7 @@ skip-tree = [
 ]
 
 [sources]
-# crates.io only; vendor/ holds the patched copies as path dependencies
-# ([patch.crates-io] in Cargo.toml), which need no entry here.
+# crates.io only.
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]

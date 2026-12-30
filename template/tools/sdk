@@ -6,7 +6,7 @@
 #   tools/sdk app-icon            the PNG icons from packaging/icons/icon.svg
 #   tools/sdk install-user        in the menu, with its icon
 #   tools/sdk shot OUT.png …      a picture of it without a screen
-#   tools/sdk licenses --write    after a change to Cargo.lock
+#   tools/sdk licenses --write    after adding a crate of others
 app="$(cd "$(dirname "$0")/.." && pwd)"
 tools="$app/@SDK@/tools"
 [ -d "$tools" ] || { echo "the SDK is not at $app/@SDK@" >&2; exit 1; }
