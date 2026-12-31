@@ -8,21 +8,43 @@ use std::process::Command;
 /// Opens a web or mail address in the person's browser. Anything else is
 /// refused: a "file:" or an unknown scheme from outside could start a program.
 pub fn link(address: &str) -> bool {
-    let known = ["https://", "http://", "mailto:"];
-    if !known.iter().any(|k| address.get(..k.len()).is_some_and(|a| a.eq_ignore_ascii_case(k))) {
+    link_with(address, None)
+}
+
+/// The same, asked in a window: the browser comes in front of it.
+pub fn link_from(address: &str, from: &gui::Window) -> bool {
+    use gui::native::DesktopWindow;
+    if !is_link(address) {
         return false;
     }
-    if address.chars().any(|c| c.is_control() || c == ' ' || c == '"') {
-        return false;
+    let to = address.to_owned();
+    let asked = from.with_desktop_window(move |w| w.let_pass(move |token| start(to, token)));
+    if asked.is_none() {
+        start(address.to_owned(), None);
     }
-    start(address.to_owned());
     true
+}
+
+/// The same, with what the desktop gave so that the browser comes to the
+/// front (`Window::let_pass`).
+pub fn link_with(address: &str, token: Option<String>) -> bool {
+    let is = is_link(address);
+    if is {
+        start(address.to_owned(), token);
+    }
+    is
+}
+
+fn is_link(address: &str) -> bool {
+    let known = ["https://", "http://", "mailto:"];
+    known.iter().any(|k| address.get(..k.len()).is_some_and(|a| a.eq_ignore_ascii_case(k)))
+        && !address.chars().any(|c| c.is_control() || c == ' ' || c == '"')
 }
 
 /// The file manager at a folder, or at the folder a file is in.
 pub fn folder(path: &Path) {
     let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    start(dir.to_string_lossy().into_owned());
+    start(dir.to_string_lossy().into_owned(), None);
 }
 
 /// The file manager at the folder `path` is in, with it chosen there; at the
@@ -74,11 +96,13 @@ fn ask_manager(bus: &super::bus::Bus, path: &Path, token: Option<&str>) -> Resul
 
 /// A file, with the program the desktop has for its type.
 pub fn file(path: &Path) {
-    start(path.to_string_lossy().into_owned());
+    start(path.to_string_lossy().into_owned(), None);
 }
 
-fn start(what: String) {
+fn start(what: String, token: Option<String>) {
     std::thread::spawn(move || {
+        #[cfg(windows)]
+        let _ = token;
         #[cfg(windows)]
         let mut command = {
             // Explorer opens a folder, a file or an address by its handler,
@@ -92,6 +116,10 @@ fn start(what: String) {
             let mut c = Command::new("xdg-open");
             c.arg(&what);
             without_appimage(&mut c);
+            // It goes from one to the next, up to the one that opens it.
+            if let Some(t) = &token {
+                c.env("XDG_ACTIVATION_TOKEN", t).env("DESKTOP_STARTUP_ID", t);
+            }
             c
         };
         // Waited for: a child never waited for stays a zombie.

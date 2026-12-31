@@ -61,6 +61,8 @@ pub struct Wayland {
     layers: Option<ZwlrLayerShellV1>,
     activation: Option<XdgActivationV1>,
     shapes: Option<WpCursorShapeManagerV1>,
+    /// What is behind a window, blurred.
+    effects: Option<ExtBackgroundEffectManagerV1>,
     texts: Option<ZwpTextInputManagerV3>,
     copies: Option<WlDataDeviceManager>,
     selections: Option<ZwpPrimarySelectionDeviceManagerV1>,
@@ -113,6 +115,7 @@ impl Wayland {
             layers: found.take(registry),
             activation: found.take(registry),
             shapes: found.take(registry),
+            effects: found.take(registry),
             texts: found.take(registry),
             copies: found.take(registry),
             selections: found.take(registry),

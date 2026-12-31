@@ -4,20 +4,12 @@
 use super::Wayland;
 use super::edges::Edges;
 use crate::gpu;
-use crate::native::{Attributes, Edge, Event, Id, Size, Stuck, next_id};
+use crate::native::{Attributes, Edge, Event, Held, Id, Size, Stuck, next_id};
 use axiokyn_base::wayland::client::Object;
 use axiokyn_base::wayland::protocol::*;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
-
-/// How the desktop has it.
-#[derive(Clone, Copy, PartialEq, Default, Debug)]
-struct State {
-    maximized: bool,
-    /// The desktop decides its size: maximized, on a side, on all the screen.
-    fixed: bool,
-}
 
 /// What it is for the desktop.
 enum Role {
@@ -38,6 +30,8 @@ pub struct Window {
     viewport: Option<WpViewport>,
     fraction: Option<WpFractionalScaleV1>,
     exported: Option<ZxdgExportedV2>,
+    /// What is behind it is blurred.
+    effect: Cell<Option<ExtBackgroundEffectSurfaceV1>>,
     /// What the desktop calls it, for other programs.
     called: RefCell<String>,
     transparent: bool,
@@ -55,10 +49,10 @@ pub struct Window {
     outputs: RefCell<Vec<WlOutput>>,
     /// How it was asked for: its scale is not known until the desktop answers.
     asked: Cell<Option<Attributes>>,
-    /// In units, now and when it is not `fixed`.
+    /// In units, now and when nothing holds it.
     size: Cell<[i32; 2]>,
     free: Cell<[i32; 2]>,
-    state: Cell<State>,
+    held: Cell<Held>,
     limits: Cell<[[i32; 2]; 2]>,
     /// There is no room for a larger one.
     room: Cell<[i32; 2]>,
@@ -68,7 +62,7 @@ pub struct Window {
     before: RefCell<Vec<[i32; 2]>>,
 
     /// What the desktop is saying, until it ends.
-    coming: Cell<Option<([i32; 2], State)>>,
+    coming: Cell<Option<([i32; 2], Held)>>,
     ready: Cell<bool>,
     /// The desktop waits for a frame of this size.
     unanswered: Cell<Option<u32>>,
@@ -135,6 +129,7 @@ impl Window {
             viewport,
             fraction,
             exported,
+            effect: Cell::default(),
             called: RefCell::default(),
             transparent: a.transparent,
             edges,
@@ -147,7 +142,7 @@ impl Window {
             asked: Cell::default(),
             size: Cell::new(size),
             free: Cell::new(size),
-            state: Cell::default(),
+            held: Cell::default(),
             limits: Cell::default(),
             room: Cell::default(),
             before: RefCell::default(),
@@ -202,7 +197,7 @@ impl Window {
             Role::Stuck(l) => {
                 l.listen(hears(me, |w, e| match e {
                     ZwlrLayerSurfaceV1Event::Configure { serial, width, height } => {
-                        w.coming.set(Some(([width as i32, height as i32], State::default())));
+                        w.coming.set(Some(([width as i32, height as i32], Held::default())));
                         w.configure(serial);
                     }
                     ZwlrLayerSurfaceV1Event::Closed => {
@@ -217,16 +212,18 @@ impl Window {
         top.listen(hears(me, |w, e| match e {
             XdgToplevelEvent::Configure { width, height, states } => {
                 let has = |s: u32| states.chunks_exact(4).any(|c| c == s.to_ne_bytes());
-                let maximized = has(XdgToplevel::STATE_MAXIMIZED);
                 let sides = [
-                    XdgToplevel::STATE_FULLSCREEN,
-                    XdgToplevel::STATE_TILED_LEFT,
-                    XdgToplevel::STATE_TILED_RIGHT,
                     XdgToplevel::STATE_TILED_TOP,
                     XdgToplevel::STATE_TILED_BOTTOM,
+                    XdgToplevel::STATE_TILED_LEFT,
+                    XdgToplevel::STATE_TILED_RIGHT,
                 ];
-                let fixed = maximized || sides.into_iter().any(has);
-                w.coming.set(Some(([width, height], State { maximized, fixed })));
+                let held = Held {
+                    maximized: has(XdgToplevel::STATE_MAXIMIZED),
+                    full: has(XdgToplevel::STATE_FULLSCREEN),
+                    sides: sides.map(has),
+                };
+                w.coming.set(Some(([width, height], held)));
             }
             XdgToplevelEvent::ConfigureBounds { width, height } => w.room.set([width, height]),
             XdgToplevelEvent::Close => w.tell(Event::Close),
@@ -293,9 +290,10 @@ impl Window {
     /// The desktop has said how it wants it.
     fn configure(&self, serial: u32) {
         let first = !self.ready.replace(true);
-        let old = (self.size.get(), self.state.get());
-        let (size, state) = self.coming.take().unwrap_or(old);
-        self.state.set(state);
+        let old = (self.size.get(), self.held.get());
+        let (size, held) = self.coming.take().unwrap_or(old);
+        self.held.set(held);
+        let fixed = held.is_held();
         if let Some(a) = self.asked.take() {
             if let Some(s) = a.size {
                 self.free.set(whole(s.units(self.scale.get())));
@@ -303,20 +301,20 @@ impl Window {
             self.keep_limits(a.least, a.most, a.resizable);
         }
         let mut new = self.free.get();
-        if !state.fixed && first {
+        if !fixed && first {
             let room = self.room.get();
             new = [0, 1].map(|i| if room[i] > 0 { new[i].min(room[i]) } else { new[i] });
         }
-        if state.fixed || !self.before.borrow().contains(&size) {
+        if fixed || !self.before.borrow().contains(&size) {
             self.before.borrow_mut().clear();
             new = [0, 1].map(|i| if size[i] > 0 { size[i] } else { new[i] });
         }
-        if !state.fixed && !self.is_stuck() {
+        if !fixed && !self.is_stuck() {
             new = self.within(new);
             self.free.set(new);
         }
         self.size.set(new);
-        if state.fixed != old.1.fixed {
+        if fixed != old.1.is_held() {
             // Its edges can no longer be taken, or they can again.
             self.reshaped.set(true);
         }
@@ -330,7 +328,7 @@ impl Window {
             self.unanswered.set(None);
             self.surface.commit();
         }
-        if !first && (new, state) != old {
+        if !first && (new, held) != old {
             self.tell(Event::Resized(self.pixels()));
         }
     }
@@ -385,7 +383,7 @@ impl Window {
                 new[usize::from(!level)] = self.size.get()[usize::from(!level)];
             }
         }
-        if !self.state.get().fixed && self.size.get() != new {
+        if !self.held.get().is_held() && self.size.get() != new {
             let mut before = self.before.borrow_mut();
             before.retain(|s| *s != new);
             before.push(self.size.replace(new));
@@ -399,7 +397,10 @@ impl Window {
         self.ready.get()
     }
     pub fn is_maximized(&self) -> bool {
-        self.state.get().maximized
+        self.held.get().maximized
+    }
+    pub fn held(&self) -> Held {
+        self.held.get()
     }
     fn top(&self) -> Option<XdgToplevel> {
         match self.role {
@@ -465,6 +466,28 @@ impl Window {
             Some(t) => t.unset_maximized(),
             None => {}
         }
+    }
+    pub fn set_full(&self, on: bool) {
+        match self.top() {
+            Some(t) if on => t.set_fullscreen(None),
+            Some(t) => t.unset_fullscreen(),
+            None => {}
+        }
+    }
+    pub fn set_blur(&self, parts: Option<&[[i32; 4]]>) -> bool {
+        let Some(effects) = self.desktop.effects else { return false };
+        match parts {
+            Some(parts) => {
+                let e = self.effect.get().unwrap_or_else(|| effects.get_background_effect(self.surface));
+                self.effect.set(Some(e));
+                let all = self.desktop.compositor.create_region();
+                parts.iter().for_each(|[x, y, w, h]| all.add(*x, *y, *w, *h));
+                e.set_blur_region(Some(all));
+                all.destroy();
+            }
+            None => self.effect.take().iter().for_each(|e| e.destroy()),
+        }
+        true
     }
     pub fn set_minimized(&self, on: bool) {
         // It comes back only from the bar of the desktop.
@@ -606,7 +629,7 @@ impl Window {
                 None if self.surface.0.version() >= 3 => self.surface.set_buffer_scale(self.scale.get() as i32),
                 None => {}
             }
-            let taken = self.bare && self.resizable.get() && !self.state.get().fixed;
+            let taken = self.bare && self.resizable.get() && !self.held.get().is_held();
             self.edges.iter().for_each(|e| e.fit(&self.desktop, [w, h], taken, self.clean));
             if !self.transparent {
                 let all = self.desktop.compositor.create_region();
@@ -639,6 +662,7 @@ impl Drop for Window {
         }
         self.not_shown();
         self.edges.take();
+        self.effect.take().iter().for_each(|e| e.destroy());
         self.fraction.iter().for_each(|f| f.destroy());
         self.exported.iter().for_each(|e| e.destroy());
         self.viewport.iter().for_each(|v| v.destroy());

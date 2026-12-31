@@ -556,9 +556,14 @@ impl Gradient {
         // Two for each pixel, whose middle is between two ends.
         let last = (length * 2.0).round().clamp(1.0, COLORS - 1.0) as usize;
         let colors: Vec<_> = (0..=last).map(|i| color_at(&stops, i as f32 / last as f32)).collect();
+        Self::along(way, colors, area.round_out())
+    }
+
+    /// One made by hand: its colours, already multiplied by their alpha, from
+    /// the start of the way to its end. `all`: the pixels it is for.
+    pub fn along(way: Way, colors: Vec<Pixel>, all: Rect) -> Self {
         let opaque = colors.iter().all(|c| c >> 24 == 255);
         let mut g = Self { way, colors, opaque, row: None };
-        let all = area.round_out();
         if matches!(way, Way::Line { down, .. } if down.abs() < 1e-7) && all.width() <= LONG {
             g.row = Some((all.x0, (all.x0..all.x1).map(|x| g.colors[g.index(x, all.y0)]).collect()));
         }

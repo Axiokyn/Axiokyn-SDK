@@ -127,7 +127,7 @@ pub fn shape(e: Edge) -> usize {
         Edge::TopRight | Edge::BottomLeft => "nesw-resize",
         Edge::TopLeft | Edge::BottomRight => "nwse-resize",
     };
-    cursor::NAMES.iter().position(|(_, names)| names[0] == name).unwrap_or(0)
+    cursor::cursor_named(name)
 }
 
 impl Drop for Edges {

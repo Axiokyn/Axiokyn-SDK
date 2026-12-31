@@ -2,7 +2,7 @@
 //! selected, for the middle button, and the files that are dragged.
 
 use super::{Wayland, Window};
-use crate::field::Clipboard;
+use crate::field::{self, Clipboard};
 use crate::native::{Event, sys};
 use axiokyn_base::wayland::protocol::*;
 use std::cell::RefCell;
@@ -73,6 +73,10 @@ impl<O: Offered> Offer<O> {
 
     fn text(&self, d: &Wayland) -> Option<String> {
         let kind = TEXT.iter().find(|k| self.has(k))?;
+        Some(String::from_utf8_lossy(&self.whole(d, kind)?).replace("\r\n", "\n"))
+    }
+    /// All of it, that way.
+    fn whole(&self, d: &Wayland, kind: &str) -> Option<Vec<u8>> {
         let mut from = self.read(d, kind)?;
         let mut all = Vec::new();
         let mut until = Instant::now() + PATIENCE;
@@ -89,7 +93,7 @@ impl<O: Offered> Offer<O> {
                 None => return None,
             }
         }
-        Some(String::from_utf8_lossy(&all).replace("\r\n", "\n"))
+        Some(all)
     }
 }
 
@@ -115,22 +119,34 @@ fn some_of(from: &mut File, to: &mut Vec<u8>) -> Option<bool> {
 }
 
 /// Gives it to whoever asked, however long it takes them.
-fn give(text: &Rc<str>, to: OwnedFd) {
-    let text: Box<str> = (&**text).into();
+fn give(what: &[u8], to: OwnedFd) {
+    let what: Box<[u8]> = what.into();
     let _ = std::thread::Builder::new().name("copying".into()).spawn(move || {
-        let _ = File::from(to).write_all(text.as_bytes());
+        let _ = File::from(to).write_all(&what);
     });
+}
+
+/// Something of this program, as a text and in other ways.
+struct Has {
+    text: Option<String>,
+    ways: Vec<field::Data>,
+}
+impl Has {
+    fn give(&self, kind: &str, to: OwnedFd) {
+        let way = self.ways.iter().find(|w| w.0 == kind).map(|w| &w.1[..]);
+        give(way.or(self.text.as_deref().map(str::as_bytes)).unwrap_or_default(), to);
+    }
 }
 
 /// What this program offers to the others.
 enum Mine {
-    Copied(Rc<str>, WlDataSource),
-    Selected(Rc<str>, ZwpPrimarySelectionSourceV1),
+    Copied(Rc<Has>, WlDataSource),
+    Selected(Rc<Has>, ZwpPrimarySelectionSourceV1),
 }
 impl Mine {
-    fn text(&self) -> &Rc<str> {
+    fn has(&self) -> &Has {
         match self {
-            Self::Copied(t, _) | Self::Selected(t, _) => t,
+            Self::Copied(h, _) | Self::Selected(h, _) => h,
         }
     }
 }
@@ -243,7 +259,7 @@ impl Data {
     fn text(&self, d: &Wayland, selected: bool) -> Option<String> {
         let i = &self.it;
         if let Some(m) = &*i.mine[usize::from(selected)].borrow() {
-            return Some(m.text().to_string());
+            return m.has().text.clone();
         }
         if selected {
             let o = i.selected.borrow().clone();
@@ -254,31 +270,43 @@ impl Data {
         }
     }
 
-    fn set_text(&self, d: &Wayland, serial: u32, selected: bool, text: &str) {
-        let (i, text) = (&self.it, Rc::<str>::from(text));
+    fn data(&self, d: &Wayland, kinds: &[&str]) -> Option<field::Data> {
+        let i = &self.it;
+        if let Some(m) = &*i.mine[0].borrow() {
+            return kinds.iter().find_map(|k| m.has().ways.iter().find(|w| w.0 == *k)).cloned();
+        }
+        let o = i.copied.borrow().clone()?;
+        let kind = kinds.iter().find(|k| o.has(k))?;
+        Some((kind.to_string(), o.whole(d, kind)?))
+    }
+
+    fn set(&self, d: &Wayland, serial: u32, selected: bool, has: Has) {
+        let (i, has) = (&self.it, Rc::new(has));
         let me = Rc::downgrade(i);
-        let given = text.clone();
+        let given = has.clone();
+        let texts = TEXT.iter().copied().filter(|_| has.text.is_some());
+        let kinds = has.ways.iter().map(|w| &*w.0).chain(texts);
         // It goes when another program copies something.
         let gone = move |i: &Inside| drop(i.mine[usize::from(selected)].take());
         if selected {
             let Some((c, device)) = d.selections.zip(self.selections) else { return };
             let s = c.create_source();
-            TEXT.iter().for_each(|k| s.offer(k));
+            kinds.for_each(|k| s.offer(k));
             s.listen(move |e| match e {
-                ZwpPrimarySelectionSourceV1Event::Send { fd, .. } => give(&given, fd),
+                ZwpPrimarySelectionSourceV1Event::Send { mime_type, fd } => given.give(&mime_type, fd),
                 ZwpPrimarySelectionSourceV1Event::Cancelled => {
                     let i = me.upgrade().filter(|i| i.owns(true, s.0));
                     i.iter().for_each(|i| gone(i));
                 }
             });
             device.set_selection(Some(s), serial);
-            i.mine[1].replace(Some(Mine::Selected(text, s)));
+            i.mine[1].replace(Some(Mine::Selected(has, s)));
         } else {
             let Some((c, device)) = d.copies.zip(self.device) else { return };
             let s = c.create_data_source();
-            TEXT.iter().for_each(|k| s.offer(k));
+            kinds.for_each(|k| s.offer(k));
             s.listen(move |e| match e {
-                WlDataSourceEvent::Send { fd, .. } => give(&given, fd),
+                WlDataSourceEvent::Send { mime_type, fd } => given.give(&mime_type, fd),
                 WlDataSourceEvent::Cancelled => {
                     let i = me.upgrade().filter(|i| i.owns(false, s.0));
                     i.iter().for_each(|i| gone(i));
@@ -286,7 +314,7 @@ impl Data {
                 _ => {}
             });
             device.set_selection(Some(s), serial);
-            i.mine[0].replace(Some(Mine::Copied(text, s)));
+            i.mine[0].replace(Some(Mine::Copied(has, s)));
         }
         let _ = d.display.flush();
     }
@@ -310,7 +338,7 @@ impl Data {
             }
         };
         s.listen(move |e| match e {
-            WlDataSourceEvent::Send { fd, .. } => give(&list, fd),
+            WlDataSourceEvent::Send { fd, .. } => give(list.as_bytes(), fd),
             WlDataSourceEvent::DndFinished => ended(true),
             WlDataSourceEvent::Cancelled => ended(false),
             _ => {}
@@ -439,7 +467,18 @@ impl Clipboard for Pocket {
     fn set_text(&self, primary: bool, text: &str) {
         if let Some(d) = self.0.upgrade() {
             if let Some(s) = d.seat() {
-                s.data.set_text(&d, s.serial.get(), primary, text);
+                s.data.set(&d, s.serial.get(), primary, Has { text: Some(text.into()), ways: Vec::new() });
+            }
+        }
+    }
+    fn data(&self, kinds: &[&str]) -> Option<field::Data> {
+        let d = self.0.upgrade()?;
+        d.seat()?.data.data(&d, kinds)
+    }
+    fn set_data(&self, text: Option<&str>, ways: Vec<field::Data>) {
+        if let Some(d) = self.0.upgrade() {
+            if let Some(s) = d.seat() {
+                s.data.set(&d, s.serial.get(), false, Has { text: text.map(Into::into), ways });
             }
         }
     }

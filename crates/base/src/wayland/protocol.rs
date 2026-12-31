@@ -9,6 +9,7 @@
 // viewporter.xml: Copyright © 2013-2016 Collabora, Ltd.
 // fractional-scale-v1.xml: Copyright © 2022 Kenny Levinsen
 // cursor-shape-v1.xml: Copyright 2018 The Chromium Authors; Copyright 2023 Simon Ser
+// ext-background-effect-v1.xml: Copyright (C) 2015 Martin Gräßlin; Copyright (C) 2015 Marco Martin; Copyright (C) 2020 Vlad Zahorodnii; Copyright (C) 2024 Xaver Hugl
 // xdg-activation-v1.xml: Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>; Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
 // xdg-decoration-unstable-v1.xml: Copyright © 2018 Simon Ser
 // text-input-unstable-v3.xml: Copyright © 2012, 2013 Intel Corporation; Copyright © 2015, 2016 Jan Arne Petersen; Copyright © 2017, 2018 Red Hat, Inc.; Copyright © 2018 Purism SPC
@@ -1526,6 +1527,81 @@ impl WpCursorShapeDeviceV1 {
     }
     pub fn set_shape(self, serial: u32, shape: u32) {
         self.0.say(1, &mut [positive(serial), positive(shape)]);
+    }
+}
+// ---- ext_background_effect_manager_v1
+static EXT_BACKGROUND_EFFECT_MANAGER_V1_REQUESTS: [Message; 2] = [
+    Message { name: c"destroy".as_ptr(), signature: c"".as_ptr(), types: NONE.0.as_ptr() },
+    Message {
+        name: c"get_background_effect".as_ptr(),
+        signature: c"no".as_ptr(),
+        types: const { &[&raw const EXT_BACKGROUND_EFFECT_SURFACE_V1, &raw const WL_SURFACE] as &[*const Interface] }
+            .as_ptr(),
+    },
+];
+static EXT_BACKGROUND_EFFECT_MANAGER_V1_EVENTS: [Message; 1] =
+    [Message { name: c"capabilities".as_ptr(), signature: c"u".as_ptr(), types: NONE.0.as_ptr() }];
+pub static EXT_BACKGROUND_EFFECT_MANAGER_V1: Interface = Interface {
+    name: c"ext_background_effect_manager_v1".as_ptr(),
+    version: 1,
+    method_count: 2,
+    methods: &raw const EXT_BACKGROUND_EFFECT_MANAGER_V1_REQUESTS as *const Message,
+    event_count: 1,
+    events: &raw const EXT_BACKGROUND_EFFECT_MANAGER_V1_EVENTS as *const Message,
+};
+says!(ExtBackgroundEffectManagerV1, EXT_BACKGROUND_EFFECT_MANAGER_V1, 1, ExtBackgroundEffectManagerV1Event);
+impl ExtBackgroundEffectManagerV1 {
+    pub const CAPABILITY_BLUR: u32 = 1;
+    pub fn destroy(self) {
+        self.0.say(0, &mut []);
+        self.0.end();
+    }
+    pub fn get_background_effect(self, surface: WlSurface) -> ExtBackgroundEffectSurfaceV1 {
+        ExtBackgroundEffectSurfaceV1(self.0.make(
+            1,
+            &mut [no(), object(surface)],
+            &EXT_BACKGROUND_EFFECT_SURFACE_V1,
+            self.0.version(),
+        ))
+    }
+}
+#[derive(Debug)]
+pub enum ExtBackgroundEffectManagerV1Event {
+    Capabilities { flags: u32 },
+}
+impl ExtBackgroundEffectManagerV1Event {
+    fn read(n: u32, a: &Arguments) -> Option<Self> {
+        Some(match n {
+            0 => Self::Capabilities { flags: a.positive(0) },
+            _ => return None,
+        })
+    }
+}
+// ---- ext_background_effect_surface_v1
+static EXT_BACKGROUND_EFFECT_SURFACE_V1_REQUESTS: [Message; 2] = [
+    Message { name: c"destroy".as_ptr(), signature: c"".as_ptr(), types: NONE.0.as_ptr() },
+    Message {
+        name: c"set_blur_region".as_ptr(),
+        signature: c"?o".as_ptr(),
+        types: const { &[&raw const WL_REGION] as &[*const Interface] }.as_ptr(),
+    },
+];
+pub static EXT_BACKGROUND_EFFECT_SURFACE_V1: Interface = Interface {
+    name: c"ext_background_effect_surface_v1".as_ptr(),
+    version: 1,
+    method_count: 2,
+    methods: &raw const EXT_BACKGROUND_EFFECT_SURFACE_V1_REQUESTS as *const Message,
+    event_count: 0,
+    events: null(),
+};
+says!(ExtBackgroundEffectSurfaceV1, EXT_BACKGROUND_EFFECT_SURFACE_V1, 1);
+impl ExtBackgroundEffectSurfaceV1 {
+    pub fn destroy(self) {
+        self.0.say(0, &mut []);
+        self.0.end();
+    }
+    pub fn set_blur_region(self, region: Option<WlRegion>) {
+        self.0.say(1, &mut [region.map_or(no(), object)]);
     }
 }
 // ---- xdg_activation_v1

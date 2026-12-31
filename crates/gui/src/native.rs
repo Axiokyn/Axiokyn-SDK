@@ -19,6 +19,8 @@ pub use crate::host::{AfterApp, DesktopWindow, activate_next_window};
 #[cfg(target_os = "linux")]
 use axiokyn_base::sys;
 #[cfg(target_os = "linux")]
+pub use cursor::cursor_named;
+#[cfg(target_os = "linux")]
 use linux as system;
 pub use system::{Caller, Desktop, Loop, Memory, Window};
 #[cfg(windows)]
@@ -135,6 +137,23 @@ pub enum Edge {
     BottomRight,
 }
 
+/// What the desktop holds a window to, so that its size is not its own.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Held {
+    pub maximized: bool,
+    /// It has the screen for itself, over the bars of the desktop.
+    pub full: bool,
+    /// Its top, bottom, left and right are against another window or the end
+    /// of the screen: they have no corners nor shadow there.
+    pub sides: [bool; 4],
+}
+
+impl Held {
+    pub fn is_held(&self) -> bool {
+        self.maximized || self.full || self.sides.contains(&true)
+    }
+}
+
 /// How a window is stuck to an edge of the screen, above the others and on
 /// every desktop: a bar, a panel, a console that drops down. The screen is
 /// the one that is in use when it is shown.
@@ -205,7 +224,7 @@ pub enum Wheel {
 pub enum Event {
     /// It has to be painted, and the desktop is ready for it.
     Paint,
-    /// Its size, in pixels, or whether it is maximized.
+    /// Its size, in pixels, or what holds it to it ([`Window::held`]).
     Resized([u32; 2]),
     Moved,
     /// So many pixels are a unit from now on. Its size is told after it.
@@ -308,6 +327,13 @@ fn next_id() -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_with_one_side_against_another_is_held() {
+        assert!(!Held::default().is_held());
+        assert!(Held { sides: [false, false, false, true], ..Held::default() }.is_held());
+        assert!(Held { full: true, ..Held::default() }.is_held());
+    }
 
     #[test]
     fn stuck_to_each_edge() {

@@ -5,8 +5,8 @@
 
 mod access;
 #[cfg(target_os = "linux")]
-mod atspi;
-mod frames;
+pub mod atspi;
+pub mod frames;
 #[cfg(target_os = "linux")]
 mod portal;
 #[cfg(windows)]

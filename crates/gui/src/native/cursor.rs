@@ -38,6 +38,11 @@ pub const NAMES: [(u32, &[&str]); 29] = [
     (29, &["nwse-resize", "bd_double_arrow", "size_fdiag"]),
 ];
 
+/// The number of one, by the name it has on the web; 0 if there is none.
+pub fn cursor_named(name: &str) -> usize {
+    NAMES.iter().position(|(_, names)| names[0] == name).unwrap_or(0)
+}
+
 /// One of a theme: its pixels, already multiplied by how opaque they are, and
 /// which of them points.
 #[derive(Clone, PartialEq, Debug)]
@@ -131,6 +136,15 @@ fn read(b: &[u8], size: u32) -> Option<Picture> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_name_is_its_own() {
+        for (_, names) in NAMES {
+            assert_eq!(NAMES[cursor_named(names[0])].1, names);
+        }
+        // (Not 1, which is none.)
+        assert_eq!((cursor_named("default"), cursor_named("nothing like it")), (0, 0));
+    }
 
     fn file(sizes: &[u32]) -> Vec<u8> {
         let mut b = b"Xcur".to_vec();

@@ -270,8 +270,11 @@ impl Kit {
         shell.set_website(info.website.into());
         shell.set_source(info.source.into());
         shell.set_license(info.license.into());
-        shell.on_open_link(|address| {
-            desktop::open::link(&address);
+        let weak = window.weak();
+        shell.on_open_link(move |address| {
+            if let Some(w) = weak.upgrade() {
+                desktop::open::link_from(&address, w.window());
+            }
         });
         let f = self.hook(|kit, ()| kit.open_settings());
         shell.on_open_settings(move || f(()));

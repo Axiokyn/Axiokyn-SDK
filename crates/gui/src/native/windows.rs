@@ -262,6 +262,11 @@ impl<T: Send + 'static> Loop<T> {
     pub fn is_wayland(&self) -> bool {
         false
     }
+    /// For who makes windows whenever it is asked to, and not only at the end
+    /// of a turn.
+    pub fn desktop(&self) -> Desktop {
+        Desktop(self.shared.clone())
+    }
     pub fn caller(&self) -> Caller<T> {
         self.caller.clone()
     }
@@ -310,7 +315,8 @@ impl<T: Send + 'static> Loop<T> {
     }
 }
 
-/// Where windows are made, while the loop runs.
+/// Where windows are made.
+#[derive(Clone)]
 pub struct Desktop(Rc<Shared>);
 
 impl Desktop {
@@ -336,6 +342,7 @@ impl Desktop {
             told_size: Cell::default(),
             limits: Cell::new([a.least, a.most]),
             maximize: Cell::new(a.maximized),
+            before: Cell::default(),
             cursor: Cell::new(null_mut()),
             mouse_in: Cell::default(),
             mouse_at: Cell::default(),
@@ -416,6 +423,8 @@ pub struct State {
     limits: Cell<[Option<Size>; 2]>,
     /// When it is shown.
     maximize: Cell<bool>,
+    /// How it was, and where, before it took all the screen.
+    before: Cell<Option<(u32, Rect)>>,
     cursor: Cell<P>,
     mouse_in: Cell<bool>,
     mouse_at: Cell<Option<[i32; 2]>>,
@@ -553,9 +562,35 @@ impl State {
             self.tell(Event::Resized(size));
         }
     }
+    fn set_full(&self, on: bool) {
+        const ALONE: u32 = 0x8000_0000;
+        let w = self.window();
+        let (style, to) = match (on, self.before.get()) {
+            (true, None) => {
+                let Some((_, m)) = monitor(w).filter(|_| self.stuck.get().is_none()) else { return };
+                let (style, mut r) = (self.style()[0], Rect::default());
+                // SAFETY: it writes one there.
+                unsafe { GetWindowRect(w, &mut r) };
+                self.before.set(Some((style, r)));
+                (style & !(TITLE | SIDES) | ALONE, m.all)
+            }
+            (false, Some(before)) => {
+                self.before.set(None);
+                before
+            }
+            _ => return,
+        };
+        let ([x, y], [width, height]) = ([to.left, to.top], to.size());
+        // SAFETY: the window is alive.
+        unsafe {
+            SetWindowLongPtrW(w, -16, style as isize);
+            SetWindowPos(w, null_mut(), x, y, width, height, NOT_ABOVE | FRAME_CHANGED);
+        }
+        self.sized(self.pixels(), true);
+    }
     /// The part of a window without frame that is its own: all of it.
     fn inside(&self, r: &mut Rect) {
-        if self.stuck.get().is_some() {
+        if self.stuck.get().is_some() || self.before.get().is_some() {
             return;
         }
         // SAFETY: the window is alive.
@@ -574,7 +609,7 @@ impl State {
         }
     }
     fn limit(&self, to: &mut MinMax) {
-        if self.stuck.get().is_some() {
+        if self.stuck.get().is_some() || self.before.get().is_some() {
             return;
         }
         let [least, most] = self.limits.get().map(|l| l.map(|l| self.outer(l.pixels(self.scale.get()))));
@@ -642,6 +677,10 @@ impl Window {
     }
     pub fn is_maximized(&self) -> bool {
         self.0.is_maximized()
+    }
+    /// Whether it is maximized or on all the screen.
+    pub fn held(&self) -> super::Held {
+        super::Held { maximized: self.is_maximized(), full: self.0.before.get().is_some(), sides: [false; 4] }
     }
     /// Nothing if the desktop does not tell.
     pub fn is_minimized(&self) -> Option<bool> {
@@ -741,6 +780,14 @@ impl Window {
         } else if on != self.0.is_maximized() {
             self.show(if on { MAXIMIZE } else { RESTORE });
         }
+    }
+    /// All the screen for it, or as it was before.
+    pub fn set_full(&self, on: bool) {
+        self.0.set_full(on);
+    }
+    /// What is behind is not blurred here, only on some desktops of Wayland.
+    pub fn set_blur(&self, _parts: Option<&[[i32; 4]]>) -> bool {
+        false
     }
     pub fn set_minimized(&self, on: bool) {
         const MINIMIZE: i32 = 6;

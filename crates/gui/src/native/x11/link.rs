@@ -66,6 +66,7 @@ names! {
     across c"_NET_WM_STATE_MAXIMIZED_HORZ"
     down c"_NET_WM_STATE_MAXIMIZED_VERT"
     hidden c"_NET_WM_STATE_HIDDEN"
+    full c"_NET_WM_STATE_FULLSCREEN"
     above c"_NET_WM_STATE_ABOVE"
     sticky c"_NET_WM_STATE_STICKY"
     not_in_the_bar c"_NET_WM_STATE_SKIP_TASKBAR"
@@ -158,6 +159,14 @@ impl Link {
         Ok(Self { names: Names::new(&l, d), l, d, screen, root })
     }
 
+    /// The number of a name that is not one of the known ones.
+    pub fn named(&self, name: &str) -> Option<Xid> {
+        let name = std::ffi::CString::new(name).ok()?;
+        let mut got = 0;
+        // SAFETY: one name, that ends in zero, and one number.
+        unsafe { (self.l.x.atoms)(self.d, &name.as_ptr(), 1, 0, &mut got) };
+        (got != 0).then_some(got)
+    }
     pub fn flush(&self) {
         // SAFETY: the connection is open until the end.
         unsafe { (self.l.x.flush)(self.d) };

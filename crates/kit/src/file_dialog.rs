@@ -45,16 +45,22 @@ pub fn ask(request: Request, done: impl FnOnce(Vec<String>) + 'static) {
         id
     });
     std::thread::spawn(move || {
-        #[cfg(target_os = "linux")]
-        let chosen = portal(&request).unwrap_or_else(|| fallback(&request));
-        #[cfg(windows)]
-        let chosen = windows_dialog(&request);
+        let chosen = wait(&request);
         let _ = gui::on_main_thread(move || {
             if let Some(done) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
                 done(chosen);
             }
         });
     });
+}
+
+/// The same, here and now: for a thread that can wait for the person.
+pub fn wait(request: &Request) -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    let chosen = portal(request).unwrap_or_else(|| fallback(request));
+    #[cfg(windows)]
+    let chosen = windows_dialog(request);
+    chosen
 }
 
 /// The paths the portal answered. A file to save keeps the document

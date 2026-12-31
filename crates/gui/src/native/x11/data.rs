@@ -6,7 +6,7 @@ use super::X11;
 use super::lib::*;
 use super::link::{Link, Value};
 use super::window::Window;
-use crate::field::Clipboard;
+use crate::field::{self, Clipboard};
 use crate::native::{Event, sys};
 use std::cell::RefCell;
 use std::ffi::{c_int, c_long, c_ulong};
@@ -35,7 +35,9 @@ pub fn latin(text: &str) -> Option<Vec<u8>> {
 
 /// What this program has for the others.
 struct Mine {
-    text: Rc<str>,
+    text: Option<Rc<str>>,
+    /// The same in other ways, by the number of their names.
+    ways: Vec<(Xid, field::Data)>,
     since: Time,
 }
 
@@ -140,7 +142,7 @@ impl Data {
     fn text(&self, d: &X11, selected: bool) -> Option<String> {
         let (link, n) = (&d.link, &d.link.names);
         if let Some(m) = &*self.mine[usize::from(selected)].borrow() {
-            return Some(m.text.to_string());
+            return m.text.as_ref().map(|t| t.to_string());
         }
         let selection = Self::selections(link)[usize::from(selected)];
         // SAFETY: only numbers.
@@ -157,6 +159,23 @@ impl Data {
                     String::from_utf8_lossy(&b).into_owned()
                 };
                 return Some(text.replace("\r\n", "\n"));
+            }
+        }
+        None
+    }
+
+    fn data(&self, d: &X11, kinds: &[&str]) -> Option<field::Data> {
+        let link = &d.link;
+        if let Some(m) = &*self.mine[0].borrow() {
+            return kinds.iter().find_map(|k| m.ways.iter().find(|w| w.1.0 == *k)).map(|w| w.1.clone());
+        }
+        // SAFETY: only numbers.
+        if unsafe { (link.l.x.owner)(link.d, link.names.clipboard) } == 0 {
+            return None;
+        }
+        for kind in kinds {
+            if let Some(b) = self.ask(d, link.names.clipboard, link.named(kind)?)? {
+                return Some((kind.to_string(), b));
             }
         }
         None
@@ -201,10 +220,10 @@ impl Data {
     // ----------------------------------------------------- what this one has
     /// The files that go with the mouse. Whether they could be offered.
     pub fn offer_files(&self, d: &X11, all: &[PathBuf]) -> bool {
-        self.offer(d, 2, &axiokyn_base::url::file_list(all));
+        self.offer(d, 2, Some(&axiokyn_base::url::file_list(all)), Vec::new());
         self.mine[2].borrow().is_some()
     }
-    fn offer(&self, d: &X11, i: usize, text: &str) {
+    fn offer(&self, d: &X11, i: usize, text: Option<&str>, ways: Vec<field::Data>) {
         let (link, since) = (&d.link, d.time.get());
         let selection = Self::selections(link)[i];
         // SAFETY: only numbers.
@@ -212,7 +231,11 @@ impl Data {
             (link.l.x.own)(link.d, selection, self.window, since);
             (link.l.x.owner)(link.d, selection)
         };
-        *self.mine[i].borrow_mut() = (owner == self.window).then(|| Mine { text: text.into(), since });
+        *self.mine[i].borrow_mut() = (owner == self.window).then(|| Mine {
+            text: text.map(Rc::from),
+            ways: ways.into_iter().filter_map(|w| Some((link.named(&w.0)?, w))).collect(),
+            since,
+        });
         link.flush();
     }
 
@@ -253,15 +276,20 @@ impl Data {
         let n = &link.names;
         let words = |kind, v: &[c_ulong]| link.set(to, property, kind, Value::Words(v));
         let text = |kind, bytes: &[u8]| self.give_text(link, to, property, kind, bytes);
+        let its = m.text.as_deref();
         match kind {
             k if k == n.targets && files => words(n.atom, &[n.targets, n.several, n.timestamp, n.files]),
             k if k == n.files => match files {
-                true => text(k, m.text.as_bytes()),
+                true => text(k, its.unwrap_or_default().as_bytes()),
                 false => return false,
             },
             k if k == n.targets => {
-                let mut all = vec![n.targets, n.several, n.timestamp, n.save, n.utf8, n.plain_utf8, n.plain, n.text];
-                all.extend(latin(&m.text).map(|_| n.string));
+                let mut all = vec![n.targets, n.several, n.timestamp, n.save];
+                all.extend(m.ways.iter().map(|w| w.0));
+                if let Some(t) = its {
+                    all.extend([n.utf8, n.plain_utf8, n.plain, n.text]);
+                    all.extend(latin(t).map(|_| n.string));
+                }
                 words(n.atom, &all);
             }
             k if k == n.timestamp => words(n.integer, &[m.since]),
@@ -276,13 +304,22 @@ impl Data {
                 words(n.atoms_2, &asked);
             }
             _ if files => return false,
-            k if [n.utf8, n.plain_utf8, n.plain].contains(&k) => text(k, m.text.as_bytes()),
-            k if k == n.text => text(n.utf8, m.text.as_bytes()),
-            k if k == n.string => match latin(&m.text) {
-                Some(b) => text(k, &b),
-                None => return false,
-            },
-            _ => return false,
+            k => {
+                if let Some((_, (_, bytes))) = m.ways.iter().find(|w| w.0 == k) {
+                    text(k, bytes);
+                    return true;
+                }
+                let Some(t) = its else { return false };
+                match k {
+                    k if [n.utf8, n.plain_utf8, n.plain].contains(&k) => text(k, t.as_bytes()),
+                    k if k == n.text => text(n.utf8, t.as_bytes()),
+                    k if k == n.string => match latin(t) {
+                        Some(b) => text(k, &b),
+                        None => return false,
+                    },
+                    _ => return false,
+                }
+            }
         }
         true
     }
@@ -488,7 +525,16 @@ impl Clipboard for Pocket {
     }
     fn set_text(&self, primary: bool, text: &str) {
         if let Some(d) = self.0.upgrade() {
-            d.data.offer(&d, usize::from(primary), text);
+            d.data.offer(&d, usize::from(primary), Some(text), Vec::new());
+        }
+    }
+    fn data(&self, kinds: &[&str]) -> Option<field::Data> {
+        let d = self.0.upgrade()?;
+        d.data.data(&d, kinds)
+    }
+    fn set_data(&self, text: Option<&str>, ways: Vec<field::Data>) {
+        if let Some(d) = self.0.upgrade() {
+            d.data.offer(&d, 0, text, ways);
         }
     }
 }

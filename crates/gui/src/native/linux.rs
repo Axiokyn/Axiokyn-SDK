@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Where windows are made.
+#[derive(Clone)]
 pub enum Desktop {
     Wayland(Rc<Wayland>),
     X11(Rc<X11>),
@@ -106,6 +107,11 @@ impl<T: Send + 'static> Loop<T> {
     pub fn is_wayland(&self) -> bool {
         matches!(self.desktop, Desktop::Wayland(_))
     }
+    /// For who makes windows whenever it is asked to, and not only at the end
+    /// of a turn.
+    pub fn desktop(&self) -> Desktop {
+        self.desktop.clone()
+    }
     pub fn caller(&self) -> Caller<T> {
         self.caller.clone()
     }
@@ -180,6 +186,10 @@ impl Window {
     pub fn is_maximized(&self) -> bool {
         either!(self, Self, w => w.is_maximized())
     }
+    /// Whether it is maximized, on all the screen or on a side of it.
+    pub fn held(&self) -> super::Held {
+        either!(self, Self, w => w.held())
+    }
     /// Nothing if the desktop does not tell.
     pub fn is_minimized(&self) -> Option<bool> {
         match self {
@@ -222,6 +232,19 @@ impl Window {
     }
     pub fn set_maximized(&self, on: bool) {
         either!(self, Self, w => w.set_maximized(on));
+    }
+    /// All the screen for it, or as it was before.
+    pub fn set_full(&self, on: bool) {
+        either!(self, Self, w => w.set_full(on));
+    }
+    /// What is behind is seen blurred through these parts of it, in units;
+    /// nothing takes it away. It counts from the next frame on. Whether the
+    /// desktop does it: only some of Wayland do.
+    pub fn set_blur(&self, parts: Option<&[[i32; 4]]>) -> bool {
+        match self {
+            Self::Wayland(w) => w.set_blur(parts),
+            Self::X11(_) => false,
+        }
     }
     pub fn set_minimized(&self, on: bool) {
         either!(self, Self, w => w.set_minimized(on));

@@ -166,9 +166,14 @@ impl Painting {
 
     /// Paints some areas of a window, as everything was when it was prepared.
     pub fn paint(&mut self, w: &Window, region: &Region) -> Result<(), CardError> {
+        self.paint_with(region, |sheet| w.paint_on(sheet))
+    }
+
+    /// The same, of anything: what `all` puts on the sheet it is given.
+    pub fn paint_with(&mut self, region: &Region, all: impl FnOnce(&mut dyn Sheet)) -> Result<(), CardError> {
         let mut device = self.device.borrow_mut();
         let mut recorder = Recorder::new(region, device.store());
-        w.paint_on(&mut recorder);
+        all(&mut recorder);
         let list = recorder.finish();
         device.paint(self.id, &list, region)
     }

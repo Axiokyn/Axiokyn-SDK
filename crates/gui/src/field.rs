@@ -21,7 +21,19 @@ pub trait Clipboard {
     /// `primary`: what is merely selected, for the middle button.
     fn text(&self, primary: bool) -> Option<String>;
     fn set_text(&self, primary: bool, text: &str);
+    /// What was copied that is not a text, in the first of these ways it can
+    /// be had, by their MIME names. (On Linux; nothing elsewhere.)
+    fn data(&self, _kinds: &[&str]) -> Option<Data> {
+        None
+    }
+    /// It is copied in all of these ways, and also as a text if there is one.
+    fn set_data(&self, text: Option<&str>, _ways: Vec<Data>) {
+        text.iter().for_each(|t| self.set_text(false, t));
+    }
 }
+
+/// Something copied: the MIME name of what it is, and it.
+pub type Data = (String, Vec<u8>);
 
 /// Only for this program: for tests, or if the desktop has none.
 #[derive(Default)]

@@ -97,6 +97,16 @@ page.draw_pixmap(140, 20, icon.as_ref(), &PixmapPaint::default(), Transform::ide
 - **What moves a lot** is quicker as a mask made once (`Mask::of_path`) than as a
   path filled every time.
 
+### An app with an interface engine of its own
+
+One that has another engine, as Nexcore has gpui, can stand on the windows and
+the drawing of this one: `gui::native` gives the windows (`Loop`, `Window`,
+`Event`), with what holds each (`Window::held`), the screen for itself
+(`set_full`) and a desktop blurred behind it (`set_blur`); `gui::draw` has the
+sheet to paint on, and `gui::gpu::Painting::paint_with` the same on the graphics
+card; `field::Clipboard::data` and `set_data` are for what is copied that is not
+a text, and `host::atspi` tells a screen reader of it.
+
 ### Who paints
 
 The processor, unless something else is said: it takes the least memory, and

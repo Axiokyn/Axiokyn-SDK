@@ -5,7 +5,7 @@ use super::X11;
 use super::lib::*;
 use super::link::Value;
 use crate::gpu;
-use crate::native::{Attributes, Edge, Event, Icon, Id, Size, Stuck, next_id};
+use crate::native::{Attributes, Edge, Event, Held, Icon, Id, Size, Stuck, next_id};
 use std::cell::Cell;
 use std::ffi::{c_int, c_long, c_uint, c_ulong};
 use std::path::PathBuf;
@@ -34,6 +34,7 @@ pub struct Window {
     position: Cell<Option<[i32; 2]>>,
     limits: Cell<Limits>,
     maximized: Cell<bool>,
+    full: Cell<bool>,
     hidden: Cell<bool>,
     above: Cell<bool>,
     /// To an edge of a screen, and which one.
@@ -90,6 +91,7 @@ impl Window {
             position: Cell::default(),
             limits: Cell::new(Limits { least: a.least, most: a.most, resizable: a.resizable }),
             maximized: Cell::new(a.maximized),
+            full: Cell::default(),
             hidden: Cell::default(),
             above: Cell::new(a.on_top || a.stuck.is_some()),
             stuck: Cell::new(a.stuck),
@@ -175,9 +177,9 @@ impl Window {
         let (link, n) = (&self.desktop.link, &self.desktop.link.names);
         let all = link.read(self.x, n.state, false).map(|p| p.words).unwrap_or_default();
         let has = |a: &Xid| all.contains(a);
-        let new = [[n.across, n.down].iter().all(has), has(&n.hidden)];
+        let new = [[n.across, n.down].iter().all(has), has(&n.hidden), has(&n.full)];
         self.above.set(has(&n.above));
-        if [self.maximized.replace(new[0]), self.hidden.replace(new[1])] != new {
+        if [self.maximized.replace(new[0]), self.hidden.replace(new[1]), self.full.replace(new[2])] != new {
             self.changed.set(true);
         }
     }
@@ -198,7 +200,7 @@ impl Window {
         self.tell(Event::Scaled(new));
         self.tell(Event::Resized(self.size.get()));
         self.tell_limits();
-        if !self.maximized.get() {
+        if !self.held().is_held() {
             // As large as it was, for whoever looks at it.
             self.ask_size(Size::Units(self.size.get().map(|v| v as f64 / old)));
         }
@@ -356,6 +358,7 @@ impl Window {
                 if self.maximized.get() {
                     all.extend([n.across, n.down]);
                 }
+                all.extend(self.full.get().then_some(n.full));
                 all.extend(self.above.get().then_some(n.above));
                 if self.is_stuck() {
                     all.extend([n.sticky, n.not_in_the_bar, n.not_in_the_pager]);
@@ -377,6 +380,9 @@ impl Window {
     pub fn is_maximized(&self) -> bool {
         self.maximized.get()
     }
+    pub fn held(&self) -> Held {
+        Held { maximized: self.maximized.get(), full: self.full.get(), sides: [false; 4] }
+    }
     pub fn is_minimized(&self) -> bool {
         self.hidden.get()
     }
@@ -393,6 +399,13 @@ impl Window {
             self.ask_state(on, [n.across, n.down]);
         } else {
             self.maximized.set(on);
+        }
+    }
+    pub fn set_full(&self, on: bool) {
+        if self.seen.get() {
+            self.ask_state(on, [self.desktop.link.names.full, 0]);
+        } else {
+            self.full.set(on);
         }
     }
     pub fn set_on_top(&self, on: bool) {
