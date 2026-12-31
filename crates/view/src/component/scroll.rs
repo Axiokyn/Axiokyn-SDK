@@ -19,7 +19,7 @@ use std::rc::Rc;
 const WIDE: f32 = 14.0;
 const THICK: f32 = 6.0;
 const AWAY: f32 = 4.0;
-const SHORTEST: f32 = 36.0;
+const SHORTEST: f32 = 24.0;
 
 /// Put it over what scrolls, as large as it.
 pub struct Scrollbar<H> {
@@ -62,7 +62,7 @@ impl<H: Scrollable> IntoElement for Scrollbar<H> {
 
 impl<H: Scrollable> Scrollbar<H> {
     fn build(self, w: &mut Window, cx: &mut App) -> AnyElement {
-        let c = Theme::global(cx).colors.clone();
+        let s = Theme::global(cx).style.clone();
         let path = w.path.with(&self.id);
         // How far down the thumb it was taken, while it is.
         let held = w.state::<Rc<Cell<Option<f32>>>>(path);
@@ -112,9 +112,15 @@ impl<H: Scrollable> Scrollbar<H> {
                     return;
                 };
                 let over = held || w.mouse_position().x.0 >= b.right().0 - WIDE;
-                let color = if over { c.scrollbar_thumb_hover } else { c.scrollbar_thumb };
-                let place = Bounds::of([b.right().0 - AWAY - THICK, from + start, THICK, long]);
-                w.paint_quad(fill(place, color).corner_radii(px(THICK / 2.0)));
+                let color = match (held, over) {
+                    (true, _) => s.accent,
+                    (_, true) => s.text_dim,
+                    _ => s.text_faint,
+                };
+                let thick = if over { THICK + 2.0 } else { THICK };
+                let left = b.right().0 - AWAY - (THICK + thick) / 2.0;
+                let place = Bounds::of([left, from + start, thick, long]);
+                w.paint_quad(fill(place, color).corner_radii(px(thick / 2.0)));
             },
         );
         let area = div().id(self.id).group("area").relative().size_full();

@@ -186,6 +186,10 @@ impl Wayland {
         let s = s?;
         self.windows().into_iter().find(|w| w.surface == s)
     }
+    /// The one the mouse is on, or whose edge it is on.
+    fn window_at(&self, s: WlSurface) -> Option<Rc<Window>> {
+        self.windows().into_iter().find(|w| w.has(s))
+    }
     fn seat(&self) -> Option<Rc<seat::Seat>> {
         self.seat.borrow().clone()
     }

@@ -5,14 +5,15 @@ use crate::app::{App, Context, Entity, EventEmitter};
 use crate::element::{AnyElement, ElementId, InteractiveElement, IntoElement, ParentElement, canvas, div, later};
 use crate::events::{FocusHandle, KeyDownEvent, MouseButton};
 use crate::geometry::px;
-use crate::style::{StyleRefinement, Styled};
-use crate::{FluentBuilder, SharedString, Window, relative, transparent_black};
+use crate::style::Styled;
+use crate::{FluentBuilder, SharedString, Window, relative};
 use std::cell::Cell;
 use std::rc::Rc;
 
-const THUMB: f32 = 16.0;
-/// What is around the thumb under the mouse, or when it has the keys.
-const RING: f32 = 3.0;
+const THUMB: f32 = 13.0;
+/// How tall what hears the mouse is, and how thick the way.
+const TALL: f32 = 22.0;
+const WAY: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct SliderValue(f32);
@@ -88,7 +89,9 @@ impl SliderState {
         if wide <= 0.0 {
             return;
         }
-        let v = self.least + ((x - from) / wide).clamp(0.0, 1.0) * (self.most - self.least);
+        // (the middle of the thumb goes from half of it to half of it)
+        let part = (x - from - THUMB / 2.0) / (wide - THUMB).max(1.0);
+        let v = self.least + part.clamp(0.0, 1.0) * (self.most - self.least);
         self.change(if self.step > 0.0 { (v / self.step).round() * self.step } else { v }, cx);
     }
     /// Whether it was another one.
@@ -132,15 +135,13 @@ impl SliderState {
     }
 }
 
-/// `bg` is the colour of the way, and `text_color` the one of what is dragged.
 pub struct Slider {
     state: Entity<SliderState>,
-    style: StyleRefinement,
 }
 
 impl Slider {
     pub fn new(state: &Entity<SliderState>) -> Self {
-        Self { state: state.clone(), style: StyleRefinement::default() }
+        Self { state: state.clone() }
     }
     /// What it is, for who does not see it.
     pub fn accessibility_label(self, _: impl Into<SharedString>) -> Self {
@@ -149,20 +150,20 @@ impl Slider {
 
     fn build(self, w: &mut Window, cx: &mut App) -> AnyElement {
         let focus = self.state.update(cx, |s, cx| s.focus.get_or_insert_with(|| cx.focus_handle()).clone());
-        let c = Theme::global(cx).colors.clone();
-        let way = self.style.background.unwrap_or_else(|| c.primary.into());
-        let thumb = self.style.text.color.unwrap_or(c.background);
+        let look = Theme::global(cx).style.clone();
         let s = self.state.read(cx);
-        let (part, place) = (s.part(), s.place.clone());
-        let lit = s.held || focus.is_focused(w);
-        let ring = c.ring.opacity(0.5);
+        let (part, place, held) = (s.part(), s.place.clone(), s.held);
+        let lit = held || focus.is_focused(w);
+        let (rest, bright) = (look.slider_fill(lit, true), look.slider_fill(true, true));
+        let (thumb, line) = look.slider_knob();
+        let side = if held { THUMB + 2.0 } else { THUMB };
         let (down, drag, up, out) = (self.state.clone(), self.state.clone(), self.state.clone(), self.state.clone());
         let (keys, mine) = (self.state.clone(), focus.clone());
         div()
             .id(ElementId::View(self.state.entity_id()))
             .relative()
             .w_full()
-            .h(px(24.0))
+            .h(px(TALL))
             .flex()
             .items_center()
             .track_focus(&focus)
@@ -183,42 +184,39 @@ impl Slider {
             .on_drag_move(move |e, _, cx| drag.update(cx, |s, cx| s.drag(e.event.position.x.0, cx)))
             .on_mouse_up(MouseButton::Left, move |_, _, cx| up.update(cx, |s, cx| s.release(cx)))
             .on_mouse_up_out(MouseButton::Left, move |_, _, cx| out.update(cx, |s, cx| s.release(cx)))
+            .group("slider")
+            .cursor_pointer()
             .child(canvas(move |b, _, _| place.set([b.left().0, b.size.width.0]), |_, _, _, _| {}).absolute().inset_0())
-            .child(div().w_full().h(px(6.0)).rounded_full().bg(way.clone()).opacity(0.2))
-            .child(div().absolute().left_0().top(px(9.0)).h(px(6.0)).w(relative(part)).rounded_full().bg(way.clone()))
+            .child(div().w_full().h(px(WAY)).rounded_full().bg(look.groove()))
             .child(
                 div()
                     .absolute()
-                    .top(px(12.0 - THUMB / 2.0))
-                    .left(relative(part))
-                    .ml(px(-THUMB / 2.0))
-                    .size(px(THUMB))
-                    .group("thumb")
-                    .child(
-                        div()
-                            .absolute()
-                            .inset(px(-RING))
-                            .rounded_full()
-                            .border(px(RING))
-                            .border_color(if lit { ring } else { transparent_black() })
-                            .when(!lit, |d| d.group_hover("thumb", |s| s.border_color(ring))),
-                    )
-                    .child(
-                        // The line around it is half of the colour of the way.
-                        div().relative().size_full().rounded_full().bg(thumb).child(
-                            div().absolute().inset_0().rounded_full().border_1().border_color(way.first()).opacity(0.5),
-                        ),
-                    ),
+                    .left_0()
+                    .top(px((TALL - WAY) / 2.0))
+                    .h(px(WAY))
+                    .w(relative(part))
+                    .rounded_full()
+                    .bg(rest)
+                    .group_hover("slider", move |r| r.bg(bright)),
+            )
+            .child(
+                // (it stays inside: its middle goes from half of it to half of it)
+                div().absolute().top_0().bottom_0().left(px(THUMB / 2.0)).right(px(THUMB / 2.0)).child(
+                    div()
+                        .absolute()
+                        .top(px((TALL - side) / 2.0))
+                        .left(relative(part))
+                        .ml(px(-side / 2.0))
+                        .size(px(side))
+                        .rounded_full()
+                        .bg(thumb)
+                        .when_some(line, |d, c| d.border_1().border_color(c)),
+                ),
             )
             .into_any_element()
     }
 }
 
-impl Styled for Slider {
-    fn style(&mut self) -> &mut StyleRefinement {
-        &mut self.style
-    }
-}
 impl IntoElement for Slider {
     type Element = AnyElement;
     fn into_element(self) -> AnyElement {

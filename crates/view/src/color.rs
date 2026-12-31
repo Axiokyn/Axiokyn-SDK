@@ -143,13 +143,6 @@ impl Background {
             }
         }
     }
-    /// The colour it starts with.
-    pub(crate) fn first(&self) -> Hsla {
-        match self {
-            Self::Solid(c) => *c,
-            Self::Linear { stops, .. } => stops.first().map_or_else(transparent_black, |s| s.color),
-        }
-    }
     pub(crate) fn is_transparent(&self) -> bool {
         match self {
             Self::Solid(c) => c.a <= 0.0,

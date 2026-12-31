@@ -42,6 +42,11 @@ pub struct Window {
     called: RefCell<String>,
     transparent: bool,
     edges: Option<Edges>,
+    /// It is asked for without the frame of the desktop.
+    bare: bool,
+    clean: bool,
+    /// Whoever uses it may change its size.
+    resizable: Cell<bool>,
 
     scale: Cell<f64>,
     /// The scale it would have in each screen is a whole number, unless the
@@ -119,7 +124,7 @@ impl Window {
         // Without a viewport a part of a pixel cannot be told.
         let fraction = d.fractions.filter(|_| viewport.is_some()).map(|f| f.get_fractional_scale(surface));
         let exported = d.exporter.filter(|_| matches!(role, Role::Free { .. })).map(|e| e.export_toplevel(surface));
-        let edges = a.clean_edges && matches!(role, Role::Free { .. });
+        let edges = (a.clean_edges || !a.frame) && matches!(role, Role::Free { .. });
         let edges = edges.then(|| Edges::new(d, surface)).flatten();
         let size = a.size.map_or([800, 600], |s| whole(s.units(1.0)));
         let w = Rc::new(Self {
@@ -133,6 +138,9 @@ impl Window {
             called: RefCell::default(),
             transparent: a.transparent,
             edges,
+            bare: !a.frame,
+            clean: a.clean_edges,
+            resizable: Cell::new(a.resizable),
             scale: Cell::new(1.0),
             whole: Cell::default(),
             outputs: RefCell::default(),
@@ -308,6 +316,10 @@ impl Window {
             self.free.set(new);
         }
         self.size.set(new);
+        if state.fixed != old.1.fixed {
+            // Its edges can no longer be taken, or they can again.
+            self.reshaped.set(true);
+        }
         if first || new != old.0 || self.unanswered.get().is_some() {
             // It is answered with a frame of that size (said twice before it
             // is painted, too: what there is still has the size before).
@@ -340,6 +352,9 @@ impl Window {
             let s = self.free.get();
             least = [0, 1].map(|i| if least[i] == NONE { s[i] } else { least[i] });
             most = [0, 1].map(|i| if most[i] == NONE { s[i].max(least[i]) } else { most[i] });
+        }
+        if self.resizable.replace(resizable) != resizable {
+            self.reshaped.set(true);
         }
         if self.limits.replace([least, most]) != [least, most] {
             if let Role::Free { top, .. } = self.role {
@@ -509,6 +524,19 @@ impl Window {
             self.tell(Event::MouseTaken);
         }
     }
+    /// It is its own, or a strip around it.
+    pub(super) fn has(&self, s: WlSurface) -> bool {
+        self.surface == s || self.edges.as_ref().is_some_and(|e| e.place(s).is_some())
+    }
+    /// Where a place of one of those is in the window, in units.
+    pub(super) fn place_of(&self, s: WlSurface, [x, y]: [f64; 2]) -> [f64; 2] {
+        let [left, top] = self.edges.as_ref().and_then(|e| e.place(s)).unwrap_or_default();
+        [x + left, y + top]
+    }
+    /// The edge that is there, if it is out of the window.
+    pub(super) fn edge_at(&self, at: [f64; 2]) -> Option<Edge> {
+        self.edges.as_ref()?.edge(at, self.size.get())
+    }
 
     pub fn raise(&self, token: Option<String>) {
         let Some(a) = self.desktop.activation else { return };
@@ -578,7 +606,8 @@ impl Window {
                 None if self.surface.0.version() >= 3 => self.surface.set_buffer_scale(self.scale.get() as i32),
                 None => {}
             }
-            self.edges.iter().for_each(|e| e.fit([w, h]));
+            let taken = self.bare && self.resizable.get() && !self.state.get().fixed;
+            self.edges.iter().for_each(|e| e.fit(&self.desktop, [w, h], taken, self.clean));
             if !self.transparent {
                 let all = self.desktop.compositor.create_region();
                 all.add(0, 0, w, h);

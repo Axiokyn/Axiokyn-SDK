@@ -14,6 +14,7 @@ pub mod path;
 pub mod picture;
 pub mod png;
 pub mod raster;
+pub mod style;
 pub mod svg;
 #[cfg(target_os = "linux")]
 pub mod sys;

@@ -12,6 +12,10 @@ pub use glyph::{Drawn, Look, Pixels};
 pub use shape::{Glyph, Run, Shaper, without};
 pub use var::Axis;
 
+/// Inter, the letters of the apps, from 400 to 700: for one that draws by
+/// itself (the kit brings it with the others). It weighs only where it is used.
+pub const INTER: &[u8] = include_bytes!("../../kit/fonts/inter/inter.ttf");
+
 /// Numbers at a place of a file, which may not be there.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Data<'a>(pub &'a [u8]);

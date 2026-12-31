@@ -11,7 +11,8 @@ Origo is one.
 |---|---|---|
 | What a screen is | Properties that follow one another | A function that makes it again from what the app has |
 | When something changes | Only what depends on it is worked out | The whole window, in one or two thousandths of a second; only the pixels that changed are painted |
-| What comes made | The window, the settings, 41 skins, every piece | Fields, a slider, scroll bars, the window's shadow and edges; the rest is the app's |
+| What comes made | The window, the settings, every piece | Every piece, painted the same, and the window's shadow and edges; the settings are the app's |
+| The look | The same 41 skins | The same 41 skins |
 | Languages, screen readers | Yes | Languages are the app's; readers are only told of its fields |
 
 If in doubt, a design: it does more on its own and takes less of the computer.
@@ -77,6 +78,34 @@ own.
 - **Fields** (`component::input`) are the engine's: input methods, the
   clipboard, undo, and `masked` for a secret, which is not copied nor told to
   a screen reader.
+
+## The pieces every app has
+
+A button looks the same in all the apps, whatever they are written with. The
+look is in `axiokyn_base::style` (here, `axiokyn_view::look`): `Style::of(skin,
+accent, density)` says what each thing is painted with, and
+`component::controls` has them made: `button`, `icon_button`, `switch`,
+`check_box`, `segmented`, `tabs`, `badge`, `tooltip`, `menu`, `card` and the
+buttons of the window.
+
+```rust
+let s = Style::of(skin("Axiokyn"), None, Density::Comfortable);
+Theme::update(cx, |t| t.style = s.clone());   // for the fields, the sliders, the scroll bars
+
+controls::button("save", "Save")
+    .kind(Kind::Primary)
+    .icon("icons/check.svg")
+    .paint(&s)
+    .on_click(cx.listener(|me, _, _, cx| me.save(cx)))
+```
+
+What is only the app's goes over that: a piece comes back as a `div`, so it can
+be given a width, a tooltip or something inside. What has no piece takes its
+face from the style (`s.card()`, `s.row(chosen, over)`) with
+`controls::faced`. `cargo run -p axiokyn-view --example pieces` shows them all.
+
+An app that paints by hand uses the same `Style`: it needs only
+`axiokyn-base`.
 
 ## The mouse and the keys
 

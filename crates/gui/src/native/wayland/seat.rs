@@ -3,10 +3,11 @@
 //! screen).
 
 use super::data::Data;
+use super::edges::shape;
 use super::{Wayland, Window};
 use crate::input::Modifiers;
 use crate::native::xkb::{self, Keyboard};
-use crate::native::{Event, Finger, Wheel, cursor};
+use crate::native::{Edge, Event, Finger, Wheel, cursor};
 use axiokyn_base::wayland::protocol::*;
 use std::cell::{Cell, RefCell};
 use std::os::unix::fs::FileExt;
@@ -57,6 +58,13 @@ pub struct Seat {
     shape: Cell<Option<WpCursorShapeDeviceV1>>,
     /// The window the mouse is on, and what it says when it comes.
     over: RefCell<Weak<Window>>,
+    /// How many buttons are down on it.
+    buttons: Cell<u32>,
+    /// What the desktop says the mouse is on, and the window it is of: this
+    /// one or a strip around it.
+    on: RefCell<Option<(WlSurface, Weak<Window>)>>,
+    /// It is out of that window, on its edge.
+    beside: Cell<Option<Edge>>,
     entered: Cell<u32>,
     turned: Cell<Turned>,
     /// The fingers are on the touchpad.
@@ -106,6 +114,9 @@ impl Seat {
             pointer: Cell::default(),
             shape: Cell::default(),
             over: RefCell::default(),
+            buttons: Cell::default(),
+            on: RefCell::default(),
+            beside: Cell::default(),
             entered: Cell::default(),
             turned: Cell::default(),
             following: Cell::default(),
@@ -207,6 +218,11 @@ impl Seat {
             self.turned.take();
             self.following.set(false);
         }
+        if self.on.borrow().as_ref().is_some_and(|(_, x)| is(x)) {
+            self.on.take();
+            self.beside.set(None);
+            self.buttons.set(0);
+        }
         for x in [&self.over, &self.typing, &self.writing] {
             if is(&x.borrow()) {
                 x.replace(Weak::new());
@@ -238,27 +254,28 @@ impl Seat {
         use WlPointerEvent as E;
         let Some(d) = self.desktop.upgrade() else { return };
         let tell = |w: &Window, e| d.events.push(w.id, e);
-        let moved = |x: f64, y: f64| {
-            if let Some(w) = self.over() {
-                tell(&w, Event::MouseMoved([x, y].map(|v| v * w.scale())));
-            }
-        };
         // Older desktops do not say when it is all.
         let whole = self.pointer.get().is_some_and(|p| p.0.version() < 5);
         match e {
             E::Enter { serial, surface, surface_x, surface_y } => {
-                let Some(w) = d.window_of(surface) else { return };
+                let Some((on, w)) = surface.and_then(|s| Some((s, d.window_at(s)?))) else { return };
                 self.entered.set(serial);
-                *self.over.borrow_mut() = Rc::downgrade(&w);
-                self.show_cursor(&w);
-                moved(surface_x, surface_y);
+                *self.on.borrow_mut() = Some((on, Rc::downgrade(&w)));
+                self.moved(&d, [surface_x, surface_y]);
             }
             E::Leave { .. } => self.left(),
-            E::Motion { surface_x, surface_y, .. } => moved(surface_x, surface_y),
+            E::Motion { surface_x, surface_y, .. } => self.moved(&d, [surface_x, surface_y]),
             E::Button { serial, button, state, .. } => {
                 let down = state == WlPointer::BUTTON_STATE_PRESSED;
                 self.done(serial);
                 self.press.set(down.then_some(serial));
+                if let Some(edge) = self.beside.get() {
+                    let w = self.on.borrow().as_ref().and_then(|(_, w)| w.upgrade());
+                    if let (Some(w), true, 0x110) = (w, down, button) {
+                        w.drag_edge(edge);
+                    }
+                    return;
+                }
                 let button = match button {
                     0x110 => 1,
                     0x111 => 2,
@@ -268,6 +285,8 @@ impl Seat {
                     _ => 0,
                 };
                 if let Some(w) = self.over() {
+                    let n = self.buttons.get();
+                    self.buttons.set(if down { n + 1 } else { n.saturating_sub(1) });
                     tell(&w, Event::Mouse { down, button });
                 }
             }
@@ -314,9 +333,41 @@ impl Seat {
         }
     }
 
+    /// The mouse is at a place of what the desktop says it is on. It counts
+    /// where that is in the window: after a change of its size, KWin goes on
+    /// saying the same surface until something is pressed, and lets go of,
+    /// wherever the mouse is.
+    fn moved(&self, d: &Wayland, at: [f64; 2]) {
+        let on = self.on.borrow().as_ref().and_then(|(s, w)| Some((*s, w.upgrade()?)));
+        let Some((on, w)) = on else { return };
+        let at = w.place_of(on, at);
+        // What is pressed inside goes with the mouse out of the window.
+        let edge = if self.buttons.get() > 0 { None } else { w.edge_at(at) };
+        let was = self.beside.replace(edge);
+        let known = self.over().is_some();
+        if let Some(e) = edge {
+            if known {
+                *self.over.borrow_mut() = Weak::new();
+                d.events.push(w.id, Event::MouseLeft);
+            }
+            if was != edge {
+                self.shape_as(shape(e), w.scale());
+            }
+            return;
+        }
+        if !known {
+            *self.over.borrow_mut() = Rc::downgrade(&w);
+            self.show_cursor(&w);
+        }
+        d.events.push(w.id, Event::MouseMoved(at.map(|v| v * w.scale())));
+    }
+
     fn left(&self) {
         self.turned.take();
         self.press.set(None);
+        self.buttons.set(0);
+        self.on.take();
+        self.beside.set(None);
         if let (Some(d), Some(w)) = (self.desktop.upgrade(), self.over()) {
             if self.following.replace(false) {
                 d.events.push(w.id, Event::Wheel(Wheel::End));
@@ -330,10 +381,17 @@ impl Seat {
     pub fn show_cursor(&self, w: &Window) {
         let here = std::ptr::eq(self.over.borrow().as_ptr(), w);
         let (Some(p), true) = (self.pointer.get(), here) else { return };
-        let Some(n) = w.cursor.get() else { return p.set_cursor(self.entered.get(), None, 0, 0) };
-        match self.shape.get() {
-            Some(s) => s.set_shape(self.entered.get(), cursor::NAMES[n].0),
-            None => self.draw_cursor(p, n, w.scale()),
+        match w.cursor.get() {
+            Some(n) => self.shape_as(n, w.scale()),
+            None => p.set_cursor(self.entered.get(), None, 0, 0),
+        }
+    }
+
+    fn shape_as(&self, n: usize, scale: f64) {
+        match (self.shape.get(), self.pointer.get()) {
+            (Some(s), _) => s.set_shape(self.entered.get(), cursor::NAMES[n].0),
+            (None, Some(p)) => self.draw_cursor(p, n, scale),
+            _ => {}
         }
     }
 

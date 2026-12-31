@@ -44,10 +44,10 @@ fn frame(inside: Vec<AnyElement>, w: &mut Window, cx: &mut App) -> AnyElement {
     let t = Theme::global(cx).clone();
     let line = t.window_outline == WindowOutline::On && !w.is_maximized();
     let all = div().size_full().relative().font_family(t.font_family).text_size(t.font_size);
-    let all = all.text_color(t.colors.foreground).children(inside);
+    let all = all.text_color(t.style.text).children(inside);
     let all = all.children(line.then(|| {
         let hair = px(1.0 / w.scale_factor());
-        div().absolute().inset_0().corner_radii(radii).border(hair).border_color(t.colors.window_border)
+        div().absolute().inset_0().corner_radii(radii).border(hair).border_color(t.style.border)
     }));
     all.children((w.is_resizable() && !w.is_maximized()).then(edges)).into_any_element()
 }

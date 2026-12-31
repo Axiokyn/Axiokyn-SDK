@@ -2,18 +2,20 @@
 //! one who hears the keys and moves the caret is the engine's `Input`, put
 //! between what is painted (`ui/view.ui`).
 
-use super::{Extent, Sizable, Theme, ThemeMode};
+use super::controls::faced;
+use super::{Extent, Sizable, Theme};
 use crate::SharedString;
 use crate::app::{App, Context, Entity, EventEmitter};
 use crate::color::Hsla;
 use crate::design;
 use crate::element::{
-    AnyElement, ElementId, FluentBuilder, InteractiveElement, IntoElement, Kind, Node, ParentElement,
-    StatefulInteractiveElement, div, later, svg,
+    AnyElement, ElementId, InteractiveElement, IntoElement, Kind, Node, ParentElement, StatefulInteractiveElement, div,
+    later, svg,
 };
 use crate::events::FocusHandle;
 use crate::geometry::px;
 use crate::layout::snap;
+use crate::look;
 use crate::style::{StyleRefinement, Styled, TextStyle};
 use crate::window::Window;
 use gui::input::{Key, key};
@@ -197,6 +199,7 @@ pub(crate) struct FieldSpec {
     name: SharedString,
     secret: bool,
     marked: Hsla,
+    marked_text: Hsla,
     /// How tall all of its text is.
     pub tall: f32,
 }
@@ -229,7 +232,7 @@ impl FieldSpec {
             top: crate::text::lower(&style, scale),
             color: color.into(),
             marked: self.marked.into(),
-            marked_text: color.into(),
+            marked_text: self.marked_text.into(),
             many: self.link.many,
             secret: self.secret,
             enabled: self.link.enabled,
@@ -286,18 +289,14 @@ impl<const MANY: bool> FieldElement<MANY> {
     }
 
     fn build(self, w: &mut Window, cx: &mut App) -> AnyElement {
-        let t = Theme::global(cx).clone();
-        let c = &t.colors;
+        let look = Theme::global(cx).style.clone();
         let s = self.state.read(cx);
         let (focus, empty) = (s.focus.clone(), s.value.is_empty());
         let lit = focus.is_focused(w) && !self.disabled;
         let small = self.extent == Extent::Small;
-        let (height, side, gap) = if small { (24.0, 8.0, 4.0) } else { (32.0, 10.0, 6.0) };
-        let (back, ink) = match (self.disabled, t.mode) {
-            (true, _) => (c.input.opacity(0.4), c.muted_foreground),
-            (false, ThemeMode::Dark) => (c.input.opacity(0.3), c.foreground),
-            (false, ThemeMode::Light) => (c.background, c.foreground),
-        };
+        let height = if small { 28.0 } else { look.field_height() };
+        let (side, gap) = if small { (8.0, 4.0) } else { (9.0, 6.0) };
+        let faint = look.text_faint;
 
         let me = self.state.downgrade();
         let tell = move |news: FieldNews, _: &mut Window, cx: &mut App| {
@@ -327,7 +326,8 @@ impl<const MANY: bool> FieldElement<MANY> {
             chosen: s.chosen,
             name: s.placeholder.clone(),
             secret: s.masked,
-            marked: c.selection,
+            marked: look.accent.into(),
+            marked_text: look.on_accent.into(),
             tall: s.tall,
         };
 
@@ -337,7 +337,7 @@ impl<const MANY: bool> FieldElement<MANY> {
         field.act();
         field.style = StyleRefinement::default().absolute().inset_0();
         let hint = (empty && !s.placeholder.is_empty()).then(|| {
-            let hint = div().w_full().min_w_0().truncate().text_color(c.muted_foreground);
+            let hint = div().w_full().min_w_0().truncate().text_color(look.text_dim);
             hint.child(s.placeholder.clone())
         });
         let line = px(LINE);
@@ -345,7 +345,7 @@ impl<const MANY: bool> FieldElement<MANY> {
         let text = if MANY { text.items_start() } else { text.items_center() };
         let text = text.children(hint).child(AnyElement(field));
 
-        let all = div()
+        let all = faced(div(), &look.field(lit, true, !self.disabled))
             .id(ElementId::NamedInteger("field".into(), s.id as u64))
             .track_focus(&focus)
             .tab_stop(!self.disabled)
@@ -356,12 +356,7 @@ impl<const MANY: bool> FieldElement<MANY> {
             .items_center()
             .gap(px(gap))
             .line_height(line)
-            .text_size(px(14.0))
-            .text_color(ink)
-            .bg(back)
-            .rounded(t.radius)
-            .border_1()
-            .border_color(if lit { c.ring } else { c.input });
+            .text_size(px(axiokyn_base::style::size::TEXT));
         let all = match MANY {
             false => all.h(px(height)).px(px(side)),
             true => {
@@ -372,28 +367,23 @@ impl<const MANY: bool> FieldElement<MANY> {
                 all.px(px(side)).py(px(DOWN)).h(px(text + 2.0 * DOWN + 2.0))
             }
         };
-        let clean =
-            (self.cleanable && !empty && !self.disabled).then(|| clean(&self.state, c.muted_foreground, c.accent));
-        let faint = self.disabled;
-        let beside = |e: AnyElement| div().flex_none().when(faint, |d| d.opacity(0.5)).child(e);
-        // The ring goes around the line, without taking any room.
-        let ring = lit.then(|| {
-            let ring = div().absolute().inset(px(-1.0 - RING)).border(px(RING));
-            ring.rounded(t.radius + px(RING)).border_color(c.ring.opacity(0.5))
-        });
+        let clean = (self.cleanable && !empty && !self.disabled).then(|| clean(&self.state, faint, look.hover));
+        let beside = |e: AnyElement| div().flex_none().child(e);
         let all = all.relative().refine_style(&self.style).children(self.before.map(beside));
-        all.child(text).children(clean).children(self.after.map(beside)).children(ring).into_any_element()
+        all.child(text).children(clean).children(self.after.map(beside)).into_any_element()
     }
 }
 
 /// The height of a line, and what a field of many has above and below them.
 const LINE: f32 = 20.0;
 const DOWN: f32 = 8.0;
-/// How wide the ring of the field with the keyboard is.
-const RING: f32 = 3.0;
 
 /// The button that takes the text away.
-fn clean<const MANY: bool>(state: &Entity<FieldState<MANY>>, color: Hsla, over: Hsla) -> impl IntoElement {
+fn clean<const MANY: bool>(
+    state: &Entity<FieldState<MANY>>,
+    color: look::Color,
+    over: look::Color,
+) -> impl IntoElement {
     let state = state.clone();
     div()
         .id("clean")
@@ -402,7 +392,7 @@ fn clean<const MANY: bool>(state: &Entity<FieldState<MANY>>, color: Hsla, over: 
         .items_center()
         .justify_center()
         .size(px(20.0))
-        .rounded(px(4.0))
+        .rounded_full()
         .cursor_pointer()
         .hover(|s| s.bg(over))
         .on_mouse_down(crate::MouseButton::Left, |_, _, cx| cx.stop_propagation())

@@ -15,8 +15,7 @@ macro_rules! family {
     };
 }
 
-/// Inter's file alone, for an app that has no other.
-pub const INTER: &[u8] = include_bytes!("../fonts/inter/inter.ttf");
+pub use axiokyn_base::font::INTER;
 /// The one the names of the apps are written with.
 pub const SORA: &[u8] = include_bytes!("../fonts/sora/sora.ttf");
 

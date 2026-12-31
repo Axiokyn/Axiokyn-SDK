@@ -117,11 +117,37 @@ fn read(bytes: &[u8], drawing: bool) -> gui::Image {
 const CLEAN: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000"
 stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>"##;
 
+/// The ones of the pieces that come made (`component`).
+fn ours(path: &str, name: &str) -> gui::Image {
+    macro_rules! kits { ($($f:literal),*) => { match name {
+        "clean" => Some(CLEAN),
+        $($f => Some(&include_bytes!(concat!("../../kit/icons/", $f))[..]),)*
+        _ => None,
+    } } }
+    let kept = kits!(
+        "check.svg",
+        "minus.svg",
+        "breeze-min.svg",
+        "breeze-max.svg",
+        "breeze-restore.svg",
+        "breeze-close.svg",
+        "win-min.svg",
+        "win-max.svg",
+        "win-restore.svg"
+    );
+    let kept = if name == "win-close.svg" { Some(&include_bytes!("../../kit/icons/close.svg")[..]) } else { kept };
+    match (kept, crate::component::controls::sign(path)) {
+        (Some(bytes), _) => read(bytes, true),
+        (_, Some(drawn)) => read(drawn.as_bytes(), true),
+        _ => gui::Image::default(),
+    }
+}
+
 /// One of the app's files. Empty if there is none.
 pub(crate) fn file(path: &SharedString) -> gui::Image {
     kept(Key::File(path.clone()), || {
-        if &**path == "view:clean" {
-            return read(CLEAN, true);
+        if let Some(own) = path.strip_prefix("view:") {
+            return ours(path, own);
         }
         let files = SHELF.with(|s| s.borrow().files.clone());
         let bytes = files.and_then(|f| f.load(path));

@@ -619,7 +619,7 @@ impl Window {
         if let Some(b) = &look.background {
             self.painter.fill(rect, radii, b);
         }
-        self.content(n, &look, ink, radii, cx);
+        self.content(n, ink, radii, cx);
         self.painter.clip = n.clip;
         if let Some(color) = look.border_color {
             let b = &look.border;
@@ -629,7 +629,7 @@ impl Window {
         self.painter.alpha = alpha;
     }
 
-    fn content(&mut self, n: &mut Node, look: &StyleRefinement, ink: Ink, radii: [f32; 4], cx: &mut App) {
+    fn content(&mut self, n: &mut Node, ink: Ink, radii: [f32; 4], cx: &mut App) {
         let rect = n.flow.rect;
         let scale = self.scale;
         match &mut n.kind {
@@ -647,11 +647,9 @@ impl Window {
                 }
             }
             Kind::Svg { source: Some(file), how } => {
-                if let Some(c) = look.text.color {
-                    let [w, h] = [rect[2] * how.scale[0], rect[3] * how.scale[1]];
-                    let place = [rect[0] + (rect[2] - w) / 2.0, rect[1] + (rect[3] - h) / 2.0, w, h];
-                    self.painter.picture(place, picture::file(file), Some(c), Fit::Contain, how.turn);
-                }
+                let [w, h] = [rect[2] * how.scale[0], rect[3] * how.scale[1]];
+                let place = [rect[0] + (rect[2] - w) / 2.0, rect[1] + (rect[3] - h) / 2.0, w, h];
+                self.painter.picture(place, picture::file(file), Some(ink.color), Fit::Contain, how.turn);
             }
             Kind::Img { source, fallback } => {
                 let size = [rect[2] * scale, rect[3] * scale].map(|v| v.round().max(0.0) as u32);

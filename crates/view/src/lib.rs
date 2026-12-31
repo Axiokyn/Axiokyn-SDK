@@ -35,6 +35,8 @@ mod design {
     include!(concat!(env!("OUT_DIR"), "/ui.rs"));
 }
 
+pub use axiokyn_base::style as look;
+
 pub use anim::{
     Animation, AnimationElement, AnimationExt, SpringAnimation, SpringAnimationElement, SpringConfig, ease_in_out,
     ease_out_quint, linear,

@@ -724,7 +724,7 @@ export component TextField is Box {
         height: parent.height;
         text: root.placeholder;
         font-size: Theme.font-body;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         align-down: center;
         overflow: cut-short;
     }
@@ -814,7 +814,7 @@ export component TextArea is Box {
         visible: root.text == "";
         font-family: root.font;
         font-size: Theme.font-body;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         overflow: cut-short;
     }
     OverlayScrollBar {
@@ -955,7 +955,7 @@ export component SearchField is Box {
         x: 34px;
         text: root.placeholder;
         font-size: Theme.font-body;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         align-down: center;
         height: parent.height;
         width: max(0px, parent.width - 34px - 12px);
