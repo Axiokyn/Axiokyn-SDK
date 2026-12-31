@@ -1,7 +1,7 @@
 //! A window: its trees, its popups, and when it has to be painted.
 
 use crate::defs::*;
-use crate::draw::{Canvas, Pixel, Rect, Region, Sheet};
+use crate::draw::{Pixel, Rect, Region, Sheet};
 use crate::graph::{self, Node};
 use crate::paint::{self, Painter, Update};
 use crate::tree::{self, Tree, ground};
@@ -261,7 +261,7 @@ impl Window {
     /// Paints some areas, as everything was when it was prepared.
     pub fn paint(&self, pixels: &mut [Pixel], stride: usize, region: &Region) {
         if !region.is_empty() {
-            self.paint_on(&mut Canvas { pixels, stride, region: region.areas() });
+            crate::noted::paint(pixels, stride, region.areas(), |sheet| self.paint_on(sheet));
         }
     }
 

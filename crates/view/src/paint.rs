@@ -11,7 +11,7 @@ use crate::style::BoxShadow;
 use crate::text::Laid;
 use gui::paint::{Boxed, Curve, Frame, Look, Picture};
 use gui::path::{Builder, Fit, Outline};
-use gui::pieces::Piece;
+use gui::pieces::{Group, Piece, Pieces};
 use gui::text::Inks;
 use gui::{Brush, Color};
 use std::rc::Rc;
@@ -92,9 +92,23 @@ impl Painter {
 
     pub fn fill(&mut self, place: [f32; 4], radii: [f32; 4], with: &Background) {
         if !with.is_transparent() {
+            if self.alpha >= 1.0 && with.covers() {
+                self.hide_texts(shared(place, self.clip));
+            }
             let frame = Frame { border: 0.0, radius: self.all(radii) };
             let look = Boxed { fill: with.brush(), line: Color::default(), frame };
             self.push(place, &[place], Look::Box(Rc::new(look)));
+        }
+    }
+
+    /// The ones that are all under something are not seen any more.
+    fn hide_texts(&mut self, under: [f32; 4]) {
+        let under = self.all(under);
+        if let Some(texts) = &mut self.texts {
+            texts.retain(|t| {
+                let seen = shared(t.place, t.clip);
+                shared(seen, under) != seen
+            });
         }
     }
 
@@ -209,6 +223,13 @@ impl Painter {
             dash: p.dash.map(|v| v * self.zoom),
         };
         self.push(place, &[place], Look::Curve(Rc::new(look)));
+    }
+
+    pub fn pieces(&mut self, place: [f32; 4], zoom: f32, moving: bool, pieces: Pieces) {
+        if !pieces.is_empty() {
+            let group = Group { frame: None, zoom: zoom * self.zoom, moving, pieces };
+            self.push(place, &[place], Look::Group(Rc::new(group)));
+        }
     }
 
     pub fn quad(&mut self, q: &PaintQuad) {

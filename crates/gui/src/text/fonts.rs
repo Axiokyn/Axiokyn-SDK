@@ -89,7 +89,7 @@ pub struct Fonts {
 
 impl Fonts {
     pub fn new() -> Self {
-        Self::with(unit::unit().unit.fonts.iter().map(|r| unit::resource(*r)))
+        Self::with(unit::fonts().into_iter())
     }
 
     /// `files`: the ones that come with the app.

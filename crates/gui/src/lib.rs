@@ -20,6 +20,7 @@ pub mod layout;
 pub mod model;
 #[cfg(feature = "desktop")]
 pub mod native;
+pub mod noted;
 pub mod paint;
 pub mod path;
 pub mod pieces;
@@ -29,6 +30,7 @@ pub mod reader;
 pub mod screen;
 pub mod scroll;
 pub mod text;
+pub mod tiles;
 pub mod timer;
 pub mod tree;
 pub mod unit;

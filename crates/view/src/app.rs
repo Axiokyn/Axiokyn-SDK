@@ -531,6 +531,9 @@ impl App {
     pub fn set_reduce_motion(&mut self, on: bool) {
         self.reduce_motion = on;
     }
+    pub fn reduces_motion(&self) -> bool {
+        self.reduce_motion
+    }
     pub fn window_appearance(&self) -> WindowAppearance {
         self.appearance
     }

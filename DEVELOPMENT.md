@@ -35,6 +35,11 @@
 - What paints does it in the three ways: a new `Paint` or a shape goes in
   `draw.rs` and in `gpu/shaders/paint.glsl` (then `tools/shaders.sh`), and the
   pictures of the check compare them.
+- The processor paints on tiles of a few pixels (`gui/tiles.rs`), and a large
+  area is noted down and painted by several threads (`gui/noted.rs`). Neither
+  may change a pixel: `tiles::tests` compares both with painting one thing over
+  the other. What takes long (a letter, an icon) is made by the thread that
+  needs it first (`draw::Mask`, `image::Later`), so its work has to be `Send`.
 - These are written by a tool from the files of others: `base/unicode/tables.rs`
   (`tools/unicode.py`), `base/font/shape/tables.rs` (`tools/alphabets.py`) and
   `base/wayland/protocol.rs` (`tools/wayland.py`). `--check` says if they

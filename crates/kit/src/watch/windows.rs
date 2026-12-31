@@ -1,6 +1,6 @@
 //! `ReadDirectoryChangesW`: a folder, with all that it has if it is asked for.
 
-use super::{Change, Gathered};
+use super::{Change, Gathered, Which};
 use axiokyn_base::win::{Handle, P, text, wide};
 use std::ffi::OsString;
 use std::io;
@@ -57,7 +57,7 @@ fn event() -> io::Result<Handle> {
 impl Watch {
     pub fn new(
         folder: &Path,
-        deep: bool,
+        inside: Option<Which>,
         only: Option<OsString>,
         tell: impl Fn(Vec<Change>) + Send + 'static,
     ) -> io::Result<Self> {
@@ -71,8 +71,15 @@ impl Watch {
             unsafe { CreateFileW(wide(folder).as_ptr(), LIST, SHARE, null_mut(), THERE, FOLDER_LATER, null_mut()) };
         let it = Handle::new(it).ok_or_else(io::Error::last_os_error)?;
         let later = Later { inside: [0; 2], from: 0, event: null_mut() };
-        let mut one =
-            Box::new(One { came: event()?, later, bytes: vec![0; SIZE / 4], it, root: folder.to_owned(), deep, only });
+        let mut one = Box::new(One {
+            came: event()?,
+            later,
+            bytes: vec![0; SIZE / 4],
+            it,
+            root: folder.to_owned(),
+            inside,
+            only,
+        });
         one.ask()?;
         let over = Arc::new(event()?);
         let ended = over.clone();
@@ -88,7 +95,7 @@ struct One {
     bytes: Vec<u32>,
     it: Handle,
     root: PathBuf,
-    deep: bool,
+    inside: Option<Which>,
     only: Option<OsString>,
 }
 
@@ -109,7 +116,7 @@ impl Drop for One {
 impl One {
     fn ask(&mut self) -> io::Result<()> {
         self.later = Later { inside: [0; 2], from: 0, event: self.came.0 };
-        let (to, size, deep) = (self.bytes.as_mut_ptr(), (self.bytes.len() * 4) as u32, self.deep.into());
+        let (to, size, deep) = (self.bytes.as_mut_ptr(), (self.bytes.len() * 4) as u32, self.inside.is_some().into());
         // SAFETY: the memory is this one's, which does not move, and is waited
         // for before it goes.
         let good =
@@ -157,6 +164,11 @@ impl One {
                 continue;
             }
             let path = self.root.join(&name);
+            // Windows tells of all that is inside.
+            let up = path.ancestors().skip(1).take_while(|p| *p != self.root);
+            if self.inside.as_ref().is_some_and(|which| !up.into_iter().all(which)) {
+                continue;
+            }
             match what {
                 REMOVED | OLD_NAME => gathered.add(path, Change::Gone),
                 // Something changed in it: that is told by itself.

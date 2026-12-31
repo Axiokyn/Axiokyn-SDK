@@ -1,6 +1,6 @@
 //! `inotify`: each folder is watched on its own.
 
-use super::{Change, Gathered};
+use super::{Change, Gathered, Which};
 use axiokyn_base::sys;
 use std::collections::HashMap;
 use std::ffi::{CString, OsStr, OsString, c_char, c_int};
@@ -43,19 +43,19 @@ impl Drop for Watch {
 impl Watch {
     pub fn new(
         folder: &Path,
-        deep: bool,
+        inside: Option<Which>,
         only: Option<OsString>,
         tell: impl Fn(Vec<Change>) + Send + 'static,
     ) -> io::Result<Self> {
         // SAFETY: only numbers.
         let file = sys::file(unsafe { inotify_init1(CLOEXEC_NONBLOCK) })?;
-        let mut all = All { file, folders: HashMap::new(), root: folder.to_owned(), deep, only };
+        let mut all = All { file, folders: HashMap::new(), root: folder.to_owned(), inside, only };
         // (A link to it will do, not the ones in it.)
         all.add(folder, 0)?;
         let over = sys::Waker::new()?;
         let ended = over.clone();
         std::thread::Builder::new().name("watch".into()).spawn(move || {
-            if deep {
+            if all.inside.is_some() {
                 all.add_in(all.root.clone());
             }
             if let Err(e) = all.run(&ended, tell) {
@@ -70,7 +70,7 @@ struct All {
     file: File,
     folders: HashMap<c_int, PathBuf>,
     root: PathBuf,
-    deep: bool,
+    inside: Option<Which>,
     only: Option<OsString>,
 }
 
@@ -88,20 +88,25 @@ impl All {
         Ok(())
     }
 
+    fn goes_in(&self, folder: &Path) -> bool {
+        self.inside.as_ref().is_some_and(|which| which(folder))
+    }
+
     /// The folders of this one, and the ones of them.
     fn add_in(&mut self, folder: PathBuf) {
         let mut left = vec![folder];
         while let Some(folder) = left.pop() {
             // (It may be gone, or be someone else's.)
             for one in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-                if !one.file_type().is_ok_and(|t| t.is_dir()) {
+                let path = one.path();
+                if !one.file_type().is_ok_and(|t| t.is_dir()) || !self.goes_in(&path) {
                     continue;
                 }
-                match self.add(&one.path(), NO_LINKS) {
-                    Ok(()) => left.push(one.path()),
+                match self.add(&path, NO_LINKS) {
+                    Ok(()) => left.push(path),
                     // As many as one can have: the rest will be missed.
                     Err(e) if e.kind() == io::ErrorKind::StorageFull => {
-                        return eprintln!("watch: {}: too many folders", one.path().display());
+                        return eprintln!("watch: {}: too many folders", path.display());
                     }
                     Err(_) => {}
                 }
@@ -162,7 +167,7 @@ impl All {
     fn one(&mut self, watch: c_int, what: u32, name: &OsStr, gathered: &mut Gathered) {
         if what & LOST != 0 {
             // There may be new folders among what is not known.
-            if self.deep {
+            if self.inside.is_some() {
                 self.add_in(self.root.clone());
             }
             return gathered.add(self.root.clone(), Change::Look);
@@ -183,14 +188,15 @@ impl All {
             return;
         }
         let path = folder.join(name);
-        let is_folder = self.deep && what & IS_FOLDER != 0;
+        let is_folder = self.inside.is_some() && what & IS_FOLDER != 0;
         if what & (MOVED_FROM | DELETE) != 0 {
             if is_folder {
                 self.leave(&path);
             }
             return gathered.add(path, Change::Gone);
         }
-        if is_folder && what & (CREATE | MOVED_TO) != 0 && self.add(&path, NO_LINKS).is_ok() {
+        let new = is_folder && what & (CREATE | MOVED_TO) != 0;
+        if new && self.goes_in(&path) && self.add(&path, NO_LINKS).is_ok() {
             self.add_in(path.clone());
         }
         gathered.add(path, Change::Here);

@@ -395,6 +395,9 @@ struct Place {
     shown: Cell<bool>,
     /// To an edge of the screen.
     stuck: Cell<Option<Stuck>>,
+    /// Whether the desktop puts its bar around it, if it is not as in the
+    /// others.
+    framed: Cell<Option<bool>>,
     /// What the design would like of one that is stuck to an edge.
     wish: Cell<Option<LogicalSize>>,
     /// The desktop has no place for it until then, perhaps.
@@ -443,6 +446,7 @@ impl Place {
             native: RefCell::default(),
             shown: Cell::default(),
             stuck: Cell::default(),
+            framed: Cell::default(),
             wish: Cell::default(),
             not_before: Cell::default(),
             known: RefCell::default(),
@@ -521,6 +525,7 @@ impl Place {
         (a.title, a.on_top, a.resizable) = (known.title.to_string(), known.on_top, known.resizable());
         a.maximized = self.maximized.get();
         a.stuck = self.stuck.get();
+        a.frame = self.framed.get().unwrap_or(a.frame);
         [a.least, a.most] = known.limits();
         let size = self.asked.get().map(|s| known.fit(s, w.scale())).or_else(|| Self::wants(&w));
         a.size = size.map(told);
@@ -1055,6 +1060,9 @@ pub trait DesktopWindow {
     /// To an edge of the screen from now on, or no more. It may change while
     /// it is seen.
     fn stick(&self, how: Option<Stuck>);
+    /// Whether the desktop puts its bar around this one, the next time it is
+    /// shown.
+    fn set_framed(&self, on: bool);
 }
 
 impl DesktopWindow for Window {
@@ -1078,6 +1086,11 @@ impl DesktopWindow for Window {
     fn stick(&self, how: Option<Stuck>) {
         if let Some(p) = self.screen().as_any().downcast_ref::<Place>() {
             p.stick(how);
+        }
+    }
+    fn set_framed(&self, on: bool) {
+        if let Some(p) = self.screen().as_any().downcast_ref::<Place>() {
+            p.framed.set(Some(on));
         }
     }
 }

@@ -12,7 +12,7 @@ mod store;
 mod vulkan;
 
 use crate::draw::{Gradient, Paint, Pixel, Rect, Rounded, Shape, Sheet, Source, Stencil, Texture, Way};
-use crate::draw::{Key, Region, premultiply, with_opacity};
+use crate::draw::{Region, premultiply, with_opacity};
 use crate::window::Window;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -356,7 +356,7 @@ impl Sheet for Recorder<'_> {
 
     fn texture(&mut self, area: Rect, clips: &[Shape], what: &Texture) {
         let size = what.size.map(|v| v as u32);
-        let (texture, [u, v]) = self.store.picture(&what.key, size, what.pixels, what.owner);
+        let (texture, [u, v]) = self.store.picture(size, what.of);
         if texture == 0 {
             return self.pieces(area, clips, &|x, y, out| what.line(x, y, out));
         }
@@ -371,10 +371,6 @@ impl Sheet for Recorder<'_> {
         let step = ((what.size[0] as i64) << 16) / what.to.width().max(1) as i64;
         let cells = [ints(&what.to), [u, v, size[0], size[1]], [step as u32, tint, 0, 0], [0; 4]];
         self.quads(area, clips, kind, what.alpha, cells, [0, texture]);
-    }
-
-    fn has(&mut self, key: &Key) -> bool {
-        self.store.has(key)
     }
 }
 

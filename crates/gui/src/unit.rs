@@ -53,6 +53,11 @@ pub fn unit() -> &'static Loaded {
     UNIT.with(Cell::get).expect("the interface is not loaded")
 }
 
+/// The fonts it brings. None, in a program that only measures and paints texts.
+pub fn fonts() -> Vec<&'static [u8]> {
+    UNIT.with(Cell::get).map_or(Vec::new(), |u| u.unit.fonts.iter().map(|r| resource(*r)).collect())
+}
+
 /// A tree, read the first time it is needed.
 pub fn tree(i: u32) -> &'static TreeDef {
     if let Some(t) = TREES.with(|t| t.borrow()[i as usize]) {

@@ -117,7 +117,8 @@ pub fn count(total: Duration, parts: [Duration; 2], age: usize, painted: &Region
     if let Some(start) = each {
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         let (at, took) = (ms(start.elapsed()), ms(total));
-        eprintln!("frame at {at:.1} took {took:.2} age {age} {}", list(painted));
+        let [new, paint] = parts.map(ms);
+        eprintln!("frame at {at:.1} took {took:.2} (new {new:.2}, painting {paint:.2}) age {age} {}", list(painted));
     }
     STATS.with(|s| {
         let mut s = s.borrow_mut();

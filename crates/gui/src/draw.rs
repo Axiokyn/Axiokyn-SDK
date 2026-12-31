@@ -3,9 +3,11 @@
 //! Every colour is multiplied by its alpha before it is mixed with others, and
 //! every division goes to the nearest value.
 
+use crate::image::{Later, PixelRgba, Pixels};
 use crate::value::{self, Brush, Color};
 use axiokyn_base::maths::hypot;
 use std::ops::Range;
+use std::sync::{Arc, LazyLock};
 
 /// 0xAARRGGBB, the colours multiplied by the alpha: what windows want.
 pub type Pixel = u32;
@@ -363,10 +365,6 @@ pub trait Sheet {
     fn rounded(&mut self, area: Rect, clips: &[Shape], what: &Rounded);
     fn stencil(&mut self, area: Rect, clips: &[Shape], what: &Stencil);
     fn texture(&mut self, area: Rect, clips: &[Shape], what: &Texture);
-    /// It still has this one: its mask need not be made again.
-    fn has(&mut self, _: &Key) -> bool {
-        false
-    }
 }
 
 impl Sheet for Canvas<'_> {
@@ -374,7 +372,8 @@ impl Sheet for Canvas<'_> {
         self.region.iter().any(|r| r.touches(area))
     }
     fn clear(&mut self) {
-        self.erase(0);
+        let region = self.region;
+        region.iter().for_each(|r| self.write(*r, 0));
     }
     fn fill(&mut self, area: Rect, clips: &[Shape], paint: &Paint) {
         self.paint(area, clips, paint);
@@ -394,27 +393,35 @@ impl Sheet for Canvas<'_> {
 pub struct Canvas<'a> {
     pub pixels: &'a mut [Pixel],
     pub stride: usize,
+    /// The row that its pixels start at.
+    pub top: i32,
     /// They do not overlap, nor go outside.
     pub region: &'a [Rect],
 }
 
 impl Canvas<'_> {
     fn row(&mut self, x0: i32, x1: i32, y: i32) -> &mut [Pixel] {
-        let from = y as usize * self.stride;
+        let from = (y - self.top) as usize * self.stride;
         &mut self.pixels[from + x0 as usize..from + x1 as usize]
     }
 
     /// Paints an area, which has to be inside the straight sides of the clips.
     pub fn paint(&mut self, area: Rect, clips: &[Shape], what: &impl Source) {
         for i in 0..self.region.len() {
-            let Some(r) = self.region[i].and(&area) else { continue };
-            let round = clips.iter().any(|c| c.rounds(&r));
-            for y in r.y0..r.y1 {
-                if round {
-                    self.paint_cut(r.x0..r.x1, y, clips, what);
-                } else {
-                    what.line(r.x0, y, self.row(r.x0, r.x1, y));
-                }
+            if let Some(r) = self.region[i].and(&area) {
+                self.paint_in(r, clips, what);
+            }
+        }
+    }
+
+    /// The same, for an area that is inside one of its own.
+    pub fn paint_in(&mut self, r: Rect, clips: &[Shape], what: &impl Source) {
+        let round = clips.iter().any(|c| c.rounds(&r));
+        for y in r.y0..r.y1 {
+            if round {
+                self.paint_cut(r.x0..r.x1, y, clips, what);
+            } else {
+                what.line(r.x0, y, self.row(r.x0, r.x1, y));
             }
         }
     }
@@ -440,13 +447,11 @@ impl Canvas<'_> {
         }
     }
 
-    /// Makes everything of a colour, whatever there was.
-    pub fn erase(&mut self, c: Pixel) {
-        for i in 0..self.region.len() {
-            let r = self.region[i];
-            for y in r.y0..r.y1 {
-                self.row(r.x0, r.x1, y).fill(c);
-            }
+    /// Makes an area that is inside one of its own of a colour, whatever there
+    /// was.
+    pub fn write(&mut self, r: Rect, c: Pixel) {
+        for y in r.y0..r.y1 {
+            self.row(r.x0, r.x1, y).fill(c);
         }
     }
 }
@@ -454,6 +459,7 @@ impl Canvas<'_> {
 // ------------------------------------------------------------------ colours
 
 /// A colour or a gradient, ready to paint.
+#[derive(Clone)]
 pub enum Paint {
     Solid(Pixel),
     Gradient(Gradient),
@@ -496,11 +502,14 @@ impl Source for Paint {
 }
 
 /// Colours that change along a line or away from a point.
+#[derive(Clone)]
 pub struct Gradient {
     pub way: Way,
     /// From its start to its end, one for each pixel of the way.
     pub colors: Vec<Pixel>,
     opaque: bool,
+    /// The first pixel of a row and all of them, if every row is the same.
+    row: Option<(i32, Vec<Pixel>)>,
 }
 
 /// How far each pixel is: 0 at the start of the gradient, 1 at its end.
@@ -518,6 +527,8 @@ pub enum Way {
     },
 }
 
+/// A row with more pixels than this is not kept.
+const LONG: i32 = 1 << 13;
 /// More colours than this are not told apart.
 const COLORS: f32 = 1024.0;
 
@@ -546,7 +557,12 @@ impl Gradient {
         let last = (length * 2.0).round().clamp(1.0, COLORS - 1.0) as usize;
         let colors: Vec<_> = (0..=last).map(|i| color_at(&stops, i as f32 / last as f32)).collect();
         let opaque = colors.iter().all(|c| c >> 24 == 255);
-        Self { way, colors, opaque }
+        let mut g = Self { way, colors, opaque, row: None };
+        let all = area.round_out();
+        if matches!(way, Way::Line { down, .. } if down.abs() < 1e-7) && all.width() <= LONG {
+            g.row = Some((all.x0, (all.x0..all.x1).map(|x| g.colors[g.index(x, all.y0)]).collect()));
+        }
+        g
     }
 
     /// It goes straight up or down.
@@ -554,10 +570,12 @@ impl Gradient {
         matches!(self.way, Way::Line { across, .. } if across.abs() < 1e-7)
     }
 
+    #[inline(always)]
     fn nearest(&self, at: f32) -> usize {
-        (at.clamp(0.0, 1.0) * (self.colors.len() - 1) as f32 + 0.5) as usize
+        (at.clamp(0.0, 1.0) * (self.colors.len() - 1) as f32 + 0.5) as i32 as usize
     }
 
+    #[inline(always)]
     fn index(&self, x: i32, y: i32) -> usize {
         let (x, y) = (x as f32, y as f32);
         self.nearest(match self.way {
@@ -584,9 +602,26 @@ impl Source for Gradient {
         if self.is_level() {
             return Solid(self.colors[self.index(x, y)]).line(x, y, out);
         }
-        for (x, p) in (x..).zip(out) {
-            let c = self.colors[self.index(x, y)];
-            *p = if self.opaque { c } else { over(*p, c) };
+        let kept = self.row.as_ref().and_then(|(x0, row)| row.get(usize::try_from(x - x0).ok()?..)?.get(..out.len()));
+        if let Some(row) = kept {
+            if self.opaque {
+                out.copy_from_slice(row);
+            } else {
+                out.iter_mut().zip(row).for_each(|(p, c)| *p = over(*p, *c));
+            }
+            return;
+        }
+        // The places of a few pixels, their colours, and then the mixing: each
+        // on its own, the processor does several at once.
+        for (x, out) in (x..).step_by(TOGETHER).zip(out.chunks_mut(TOGETHER)) {
+            let mut places = [0; TOGETHER];
+            places.iter_mut().zip(x..).for_each(|(p, x)| *p = self.index(x, y) as u32);
+            let colors = places.map(|i| self.colors[i as usize]);
+            if self.opaque {
+                out.copy_from_slice(&colors[..out.len()]);
+            } else {
+                out.iter_mut().zip(colors).for_each(|(p, c)| *p = over(*p, c));
+            }
         }
     }
 }
@@ -605,10 +640,31 @@ pub enum Key {
     Picture(usize),
 }
 
+/// How much of each pixel something covers. It is worked out when it is
+/// painted, by the thread that does it, and only once.
+#[derive(Clone)]
+pub struct Mask(Arc<LazyLock<Box<[u8]>, Work>>);
+
+type Work = Box<dyn FnOnce() -> Box<[u8]> + Send>;
+
+impl Mask {
+    pub fn new(work: impl FnOnce() -> Vec<u8> + Send + 'static) -> Self {
+        Self(Arc::new(LazyLock::new(Box::new(|| work().into()))))
+    }
+}
+
+impl std::ops::Deref for Mask {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 /// A colour where a mask says, and as much as it says: letters and curves.
 pub struct Stencil<'a> {
     pub key: Key,
-    pub mask: &'a [u8],
+    pub mask: &'a Mask,
     /// The pixels the mask is for.
     pub area: Rect,
     pub paint: &'a Paint,
@@ -648,10 +704,7 @@ impl Source for Stencil<'_> {
 /// A picture that fills an area: each pixel is the one of the picture that is
 /// under its middle.
 pub struct Texture<'a> {
-    pub key: Key,
-    /// Those of a picture, for who wants to know when it is gone.
-    pub owner: Option<&'a crate::image::Pixels>,
-    pub pixels: &'a [crate::image::PixelRgba],
+    pub of: Of<'a>,
     pub size: [i32; 2],
     /// The colours are already multiplied by their alpha.
     pub premultiplied: bool,
@@ -662,6 +715,26 @@ pub struct Texture<'a> {
     pub alpha: u32,
 }
 
+/// Where the pixels of a [`Texture`] are.
+#[derive(Clone, Copy)]
+pub enum Of<'a> {
+    /// A letter with its colours.
+    Letter(&'a Key, &'a [PixelRgba]),
+    Picture(&'a Pixels),
+    /// A drawing that may not be painted yet.
+    Drawing(&'a Later),
+}
+
+impl<'a> Of<'a> {
+    pub fn pixels(self) -> &'a [PixelRgba] {
+        match self {
+            Self::Letter(_, p) => p,
+            Self::Picture(p) => p.as_slice(),
+            Self::Drawing(l) => l.as_slice(),
+        }
+    }
+}
+
 impl Source for Texture<'_> {
     fn line(&self, x: i32, y: i32, out: &mut [Pixel]) {
         let [w, h] = self.size;
@@ -669,25 +742,34 @@ impl Source for Texture<'_> {
         let step = ((w as i64) << 16) / self.to.width().max(1) as i64;
         let row = (y - self.to.y0) as i64 * 2 + 1;
         let row = (row * h as i64 / (2 * self.to.height().max(1) as i64)).clamp(0, h as i64 - 1) as usize;
-        let row = &self.pixels[row * w as usize..][..w as usize];
+        let row = &self.of.pixels()[row * w as usize..][..w as usize];
         let mut at = (x - self.to.x0) as i64 * step + step / 2;
         let tint = self.tint.map(|c| premultiply(with_opacity(c, self.alpha)));
-        for p in out {
-            let t = row[((at >> 16) as usize).min(row.len() - 1)];
-            at += step;
-            if t.a == 0 {
+        // The pixels of the picture, and then the mixing, a few at a time.
+        for out in out.chunks_mut(TOGETHER) {
+            let mut colors = [0; TOGETHER];
+            let color = |t: &PixelRgba| u32::from_le_bytes([t.b, t.g, t.r, t.a]);
+            match row.get((at >> 16) as usize..).and_then(|r| r.get(..out.len())) {
+                Some(same) if step == 1 << 16 => colors.iter_mut().zip(same).for_each(|(c, t)| *c = color(t)),
+                _ => {
+                    for (i, c) in (0..).zip(&mut colors[..out.len()]) {
+                        *c = color(&row[(((at + i * step) >> 16) as usize).min(row.len() - 1)]);
+                    }
+                }
+            }
+            at += step * out.len() as i64;
+            if colors.iter().fold(0, |all, c| all | c) >> 24 == 0 {
                 continue;
             }
-            let c = match tint {
-                Some(tint) => scale(tint, t.a as u32),
-                None => {
-                    let alpha = if self.premultiplied { t.a } else { 255 };
-                    let c = (alpha as u32) << 24 | (t.r as u32) << 16 | (t.g as u32) << 8 | t.b as u32;
-                    let by = if self.premultiplied { self.alpha } else { by_255(t.a as u32 * self.alpha) };
-                    if by == 255 { c } else { scale(c, by) }
+            match tint {
+                Some(tint) => colors.iter_mut().for_each(|c| *c = scale(tint, *c >> 24)),
+                None if !self.premultiplied => {
+                    colors.iter_mut().for_each(|c| *c = scale(*c | 0xff00_0000, by_255((*c >> 24) * self.alpha)));
                 }
-            };
-            *p = over(*p, c);
+                None if self.alpha < 255 => colors.iter_mut().for_each(|c| *c = scale(*c, self.alpha)),
+                None => {}
+            }
+            out.iter_mut().zip(colors).for_each(|(p, c)| *p = over(*p, c));
         }
     }
 }
@@ -773,7 +855,7 @@ mod tests {
     fn drawn(what: &impl Source, w: i32, h: i32) -> Vec<Vec<u32>> {
         let mut pixels = vec![0; (w * h) as usize];
         let region = [Rect::new(0, 0, w, h)];
-        Canvas { pixels: &mut pixels, stride: w as usize, region: &region }.paint(region[0], &[], what);
+        Canvas { pixels: &mut pixels, stride: w as usize, top: 0, region: &region }.paint(region[0], &[], what);
         pixels.chunks(w as usize).map(|r| r.iter().map(|p| p >> 24).collect()).collect()
     }
 
@@ -795,8 +877,9 @@ mod tests {
             new(Brush::Gradient(gradient(30.0, 255).into())),
         ];
         // Full, empty and in between, in runs as long as whole ones and not.
-        let mask: Vec<u8> =
+        let all: Vec<u8> =
             (0..83 * 6).map(|i: i32| [0, 255, (i * 37 % 256) as u8, 255][(i / 23 % 4) as usize]).collect();
+        let mask = Mask::new(move || all);
         for paint in &paints {
             let what = Stencil { key: Key::Curve(0), mask: &mask, area, paint };
             for y in area.y0..area.y1 {
@@ -851,7 +934,7 @@ mod tests {
         // Cut by its own shape, a full area is the shape.
         let mut pixels = vec![0; 32 * 20];
         let region = [Rect::new(0, 0, 32, 20)];
-        Canvas { pixels: &mut pixels, stride: 32, region: &region }.paint(shape.area, &[shape], &paint);
+        Canvas { pixels: &mut pixels, stride: 32, top: 0, region: &region }.paint(shape.area, &[shape], &paint);
         assert!(pixels.iter().map(|p| p >> 24).eq(plain.into_iter().flatten()));
     }
 

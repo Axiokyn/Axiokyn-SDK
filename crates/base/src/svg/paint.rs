@@ -11,14 +11,20 @@ pub fn paint(parts: &[Part], place: &Transform, [w, h]: [u32; 2], out: &mut [Col
         match part {
             Part::Shape { steps, style, paint, place: own } => {
                 let place = own.then(place);
-                let mask = raster::mask(steps, *style, &place, w, h);
+                // Only where it is: most of the shapes of a drawing are small.
+                let Some(cover) = raster::cover(steps, *style, &place, [0, 0, w as i32, h as i32]) else { continue };
                 let back = place.back();
-                for (i, (p, m)) in out.iter_mut().zip(&mask).enumerate().filter(|x| *x.1.1 > 0) {
-                    let c = match paint {
-                        Paint::Plain(c) => *c,
-                        Paint::Gradient(g, by) => back.map_or([0.0; 4], |b| g.at(b.of(middle(i, w))).map(|v| v * by)),
-                    };
-                    over(p, c, *m as f32 / 255.0);
+                for (y, mask) in (cover.y as u32..).zip(cover.of.chunks_exact(cover.width as usize)) {
+                    let from = (y * w) as usize + cover.x as usize;
+                    for (i, (p, m)) in (from..).zip(out[from..].iter_mut().zip(mask)).filter(|x| *x.1.1 > 0) {
+                        let c = match paint {
+                            Paint::Plain(c) => *c,
+                            Paint::Gradient(g, by) => {
+                                back.map_or([0.0; 4], |b| g.at(b.of(middle(i, w))).map(|v| v * by))
+                            }
+                        };
+                        over(p, c, *m as f32 / 255.0);
+                    }
                 }
             }
             Part::Picture { picture, place: own, by } => pasted(picture, &own.then(place), *by, [w, h], out),

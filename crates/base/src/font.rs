@@ -8,7 +8,7 @@ mod glyph;
 mod shape;
 mod var;
 
-pub use glyph::{Drawn, Look, Pixels};
+pub use glyph::{Drawn, Look, Pixels, Shape};
 pub use shape::{Glyph, Run, Shaper, without};
 pub use var::Axis;
 

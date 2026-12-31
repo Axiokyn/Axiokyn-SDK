@@ -67,6 +67,9 @@ impl Gathered {
     }
 }
 
+/// The folders inside that are watched too.
+type Which = Box<dyn Fn(&Path) -> bool + Send>;
+
 /// A folder that is being watched, until this goes.
 pub struct Watch(#[allow(dead_code)] system::Watch);
 
@@ -74,6 +77,20 @@ impl Watch {
     /// What is in `path`, or that file alone, there already or not; `deep`:
     /// also what its folders have. `tell` is called from another thread.
     pub fn new(path: &Path, deep: bool, tell: impl Fn(Vec<Change>) + Send + 'static) -> io::Result<Self> {
+        Self::one(path, deep.then(|| Box::new(|_: &Path| true) as Which), tell)
+    }
+
+    /// What is in the folder `path`, and in the ones inside that `which` says
+    /// yes to: what a build leaves, or what is too deep, is not looked at.
+    pub fn inside(
+        path: &Path,
+        which: impl Fn(&Path) -> bool + Send + 'static,
+        tell: impl Fn(Vec<Change>) + Send + 'static,
+    ) -> io::Result<Self> {
+        Self::one(path, Some(Box::new(which)), tell)
+    }
+
+    fn one(path: &Path, inside: Option<Which>, tell: impl Fn(Vec<Change>) + Send + 'static) -> io::Result<Self> {
         // The folder is watched for a file too: programs save by putting a new
         // one in its place.
         let (folder, only) = match path.is_dir() {
@@ -84,7 +101,7 @@ impl Watch {
                 (up, Some(name.to_owned()))
             }
         };
-        system::Watch::new(folder, deep && only.is_none(), only, tell).map(Self)
+        system::Watch::new(folder, inside.filter(|_| only.is_none()), only, tell).map(Self)
     }
 }
 
@@ -166,6 +183,29 @@ mod tests {
         assert_eq!(next(&rx), [Here(at("old").join("er").join("d"))]);
         fs::remove_dir_all(at("old")).unwrap();
         assert!(next(&rx).contains(&Gone(at("old"))));
+    }
+
+    #[test]
+    fn with_some_of_its_folders() {
+        use Change::*;
+        let folder = Folder::new("some");
+        let at = |n: &str| folder.0.join(n);
+        fs::create_dir_all(at("yes").join("in")).unwrap();
+        fs::create_dir_all(at("no").join("in")).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let which = |p: &Path| !p.ends_with("no");
+        let _watch = Watch::inside(&folder.0, which, move |c| tx.send(c).unwrap()).unwrap();
+        std::thread::sleep(QUIET);
+        fs::write(at("no").join("a"), "1").unwrap();
+        fs::write(at("no").join("in").join("a"), "1").unwrap();
+        nothing(&rx);
+        let new = at("yes").join("in").join("no");
+        fs::create_dir(&new).unwrap();
+        assert_eq!(next(&rx), [Here(new.clone())]);
+        fs::write(new.join("a"), "1").unwrap();
+        nothing(&rx);
+        fs::write(at("yes").join("in").join("a"), "1").unwrap();
+        assert_eq!(next(&rx), [Here(at("yes").join("in").join("a"))]);
     }
 
     #[test]

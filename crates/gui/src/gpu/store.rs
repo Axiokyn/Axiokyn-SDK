@@ -1,8 +1,8 @@
 //! The masks and pictures that are in the card: the small ones together in a
 //! few large textures, the large ones on their own.
 
-use crate::draw::{Key, Pixel};
-use crate::image::{PixelRgba, Pixels};
+use crate::draw::{Key, Mask, Of, Pixel};
+use crate::image::PixelRgba;
 use std::collections::HashMap;
 use std::sync::Weak;
 
@@ -154,10 +154,6 @@ impl Store {
         }
     }
 
-    pub fn has(&mut self, key: &Key) -> bool {
-        self.masks.slots.contains_key(key)
-    }
-
     fn made(&mut self, bytes: u32, size: [u32; 2]) -> u32 {
         self.next += 1;
         self.jobs.push(Job::Make { texture: self.next, bytes, size });
@@ -218,20 +214,17 @@ impl Store {
         (texture, at)
     }
 
-    pub fn mask(&mut self, key: &Key, size: [u32; 2], mask: &[u8]) -> (u32, [u32; 2]) {
+    pub fn mask(&mut self, key: &Key, size: [u32; 2], mask: &Mask) -> (u32, [u32; 2]) {
         self.find(true, key, size, None, || mask.to_vec())
     }
 
-    pub fn picture(
-        &mut self,
-        key: &Key,
-        size: [u32; 2],
-        pixels: &[PixelRgba],
-        owner: Option<&Pixels>,
-    ) -> (u32, [u32; 2]) {
-        self.find(false, key, size, owner.map(Pixels::watch), || {
-            pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect()
-        })
+    pub fn picture(&mut self, size: [u32; 2], of: Of) -> (u32, [u32; 2]) {
+        let (key, owner) = match of {
+            Of::Letter(key, _) => (key.clone(), None),
+            Of::Picture(p) => (p.key(), Some(p.watch())),
+            Of::Drawing(l) => (l.key(), Some(l.watch())),
+        };
+        self.find(false, &key, size, owner, || of.pixels().iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect())
     }
 
     /// For this frame only.
@@ -251,6 +244,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::Pixels;
 
     #[test]
     fn what_is_kept_does_not_overlap() {
@@ -264,7 +258,8 @@ mod tests {
         let mut all: Vec<(u32, [u32; 2], [u32; 2])> = Vec::new();
         for i in 0..3000 {
             let size = [1 + next(40), 1 + next(40)];
-            let (t, at) = s.mask(&Key::Letter(i, 1, 0, 0), size, &vec![0; (size[0] * size[1]) as usize]);
+            let (t, at) =
+                s.mask(&Key::Letter(i, 1, 0, 0), size, &Mask::new(move || vec![0; (size[0] * size[1]) as usize]));
             assert!(t != 0 && at[0] + size[0] <= SIDE && at[1] + size[1] <= SIDE);
             for (_, a, b) in all.iter().filter(|o| o.0 == t) {
                 let apart = |i: usize| at[i] + size[i] <= a[i] || a[i] + b[i] <= at[i];
@@ -274,7 +269,8 @@ mod tests {
         }
         // Again in the same frame, the same place and nothing to do.
         let before = s.jobs.len();
-        assert_eq!(s.mask(&Key::Letter(7, 1, 0, 0), all[7].2, &[]), (all[7].0, all[7].1));
+        let again = Mask::new(|| unreachable!("it is there already"));
+        assert_eq!(s.mask(&Key::Letter(7, 1, 0, 0), all[7].2, &again), (all[7].0, all[7].1));
         assert_eq!(s.jobs.len(), before);
     }
 
@@ -284,8 +280,8 @@ mod tests {
         let small = Pixels::new(16, 16);
         let large = Pixels::new(600, 20);
         s.begin();
-        let a = s.picture(&small.key(), [16, 16], small.as_slice(), Some(&small));
-        let b = s.picture(&large.key(), [600, 20], large.as_slice(), Some(&large));
+        let a = s.picture([16, 16], Of::Picture(&small));
+        let b = s.picture([600, 20], Of::Picture(&large));
         assert_ne!(a.0, b.0);
         s.jobs.clear();
         drop((small, large));

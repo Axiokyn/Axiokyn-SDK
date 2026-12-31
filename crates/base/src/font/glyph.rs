@@ -24,6 +24,22 @@ pub enum Pixels {
     Colours(Vec<[u8; 4]>),
 }
 
+/// A letter in its place, before it is painted: see [`Drawn`].
+pub struct Shape {
+    pub at: [i32; 2],
+    pub width: usize,
+    pub height: usize,
+    steps: Vec<Step>,
+}
+
+impl Shape {
+    /// How much of each pixel it covers.
+    pub fn mask(&self) -> Vec<u8> {
+        let to = Transform::moved(-self.at[0] as f32, -self.at[1] as f32);
+        raster::mask(&self.steps, Style::Fill(Rule::NonZero), &to, self.width as u32, self.height as u32)
+    }
+}
+
 /// How a letter is painted, but for which one it is.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Look<'a> {
@@ -72,13 +88,31 @@ impl Font<'_> {
         }
     }
 
-    /// Paints a glyph. `None` if there is nothing to paint.
-    pub fn draw(&self, glyph: u16, look: &Look) -> Option<Drawn> {
+    /// From its units to pixels.
+    fn placed(&self, look: &Look) -> Transform {
         let by = look.size / self.units as f32;
         let lean = look.lean.to_radians().tan();
-        let to = Transform([by, 0.0, by * lean, -by, look.away, 0.0]);
+        Transform([by, 0.0, by * lean, -by, look.away, 0.0])
+    }
+
+    /// A glyph to paint later, which is most of the work. `None` if there is
+    /// nothing to paint, or if the font has colours or pictures.
+    pub fn shape(&self, glyph: u16, look: &Look) -> Option<Shape> {
+        if self.has_colours() || self.has_pictures() { None } else { self.plain(glyph, look) }
+    }
+
+    fn plain(&self, glyph: u16, look: &Look) -> Option<Shape> {
+        let to = self.placed(look);
+        let steps: Vec<Step> = self.outline(glyph, look.place)?.iter().map(|s| s.map(|p| to.of(p))).collect();
+        let (at, [width, height]) = pixels(path::bounds(&steps)?)?;
+        Some(Shape { at, width, height, steps })
+    }
+
+    /// Paints a glyph. `None` if there is nothing to paint.
+    pub fn draw(&self, glyph: u16, look: &Look) -> Option<Drawn> {
         if self.has_colours() {
             let [r, g, b] = look.colour.map(|v| v as f32 / 255.0);
+            let to = self.placed(look);
             if let Some((at, [width, height], all)) = self.layers(glyph, look.place, &to, [r, g, b, 1.0]) {
                 return Some(Drawn { at, width, height, pixels: Pixels::Colours(bytes(&all)) });
             }
@@ -94,11 +128,8 @@ impl Font<'_> {
                 return Some(Drawn { at, width, height, pixels: Pixels::Colours(bytes(&all)) });
             }
         }
-        let steps: Vec<Step> = self.outline(glyph, look.place)?.iter().map(|s| s.map(|p| to.of(p))).collect();
-        let (at, [width, height]) = pixels(path::bounds(&steps)?)?;
-        let to = Transform::moved(-at[0] as f32, -at[1] as f32);
-        let mask = raster::mask(&steps, Style::Fill(Rule::NonZero), &to, width as u32, height as u32);
-        Some(Drawn { at, width, height, pixels: Pixels::Mask(mask) })
+        let s = self.plain(glyph, look)?;
+        Some(Drawn { at: s.at, width: s.width, height: s.height, pixels: Pixels::Mask(s.mask()) })
     }
 }
 

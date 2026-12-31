@@ -149,6 +149,13 @@ impl Background {
             Self::Linear { stops, .. } => stops.iter().all(|s| s.color.a <= 0.0),
         }
     }
+    /// Nothing is seen through it.
+    pub(crate) fn covers(&self) -> bool {
+        match self {
+            Self::Solid(c) => c.a >= 1.0,
+            Self::Linear { stops, .. } => stops.iter().all(|s| s.color.a >= 1.0),
+        }
+    }
 }
 
 #[cfg(test)]

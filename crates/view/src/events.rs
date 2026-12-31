@@ -87,7 +87,11 @@ pub struct DragMoveEvent {
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct ScrollWheelEvent {
     pub position: Point<Pixels>,
+    /// How far it moves things: down and to the right.
     pub delta: Point<Pixels>,
+    /// A step of a wheel, that things glide with. Otherwise, the fingers on a
+    /// touchpad, that they follow.
+    pub notch: bool,
     pub modifiers: Modifiers,
 }
 

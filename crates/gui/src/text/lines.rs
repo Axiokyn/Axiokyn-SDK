@@ -326,6 +326,11 @@ impl Paragraph {
         l.pieces.clone().map(move |i| if ordered { self.order[i] as usize } else { i }).map(|i| (i, &self.pieces[i]))
     }
 
+    /// The byte each piece of a line starts at, in the order of `shown`.
+    pub fn starts(&self, l: &Line) -> impl Iterator<Item = usize> {
+        self.seen(l).map(|(_, p)| p.at as usize)
+    }
+
     pub fn shown(&self, l: &Line) -> impl Iterator<Item = Shown<'_>> {
         let x = l.x;
         self.seen(l).map(move |(i, p)| {

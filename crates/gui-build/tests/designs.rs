@@ -834,4 +834,35 @@ fn a_window_with_an_author() {
     assert_eq!(changed(one.clone()), [Rect::new(30, 0, 40, 5)]);
     one.insert(0, piece(60.0, red));
     assert_eq!(changed(one), [Rect::new(70, 0, 80, 5)]);
+
+    // Some that go together, twice as large and with round corners.
+    use axiokyn_gui::paint::Frame;
+    use axiokyn_gui::pieces::Group;
+    let whole = [0.0, 0.0, 390.0, 300.0];
+    let group = |inside: Vec<Piece>| Piece {
+        place: [100.0, 100.0, 60.0, 40.0],
+        clip: whole,
+        alpha: 1.0,
+        look: Look::Group(Rc::new(Group {
+            frame: Some(Frame { border: 0.0, radius: [10.0; 4] }),
+            zoom: 2.0,
+            moving: false,
+            pieces: inside.into(),
+        })),
+    };
+    let inside = |x: f32, color| Piece { place: [x, 0.0, 10.0, 90.0], clip: whole, ..piece(x, color) };
+    let two = || vec![inside(0.0, red), inside(20.0, red)];
+    put(vec![group(two())]);
+    let mut region = Region::default();
+    region.add(Rect::new(0, 0, 400, 300));
+    s.window.paint(&mut out, 400, &region);
+    let at = |x: usize, y: usize| out[y * 400 + x] == red;
+    assert!(!at(110, 100) && at(120, 100) && at(110, 120), "its corner is cut");
+    assert!(at(129, 120) && !at(130, 120) && at(150, 120) && at(169, 120) && !at(170, 120));
+    assert!(at(120, 139) && !at(120, 140), "nothing goes out of it");
+    // Only what changed inside is painted again.
+    assert!(changed(vec![group(two())]).is_empty());
+    let mut other = two();
+    other[0] = inside(0.0, 0xff00_ff00);
+    assert_eq!(changed(vec![group(other)]), [Rect::new(110, 100, 130, 140)]);
 }

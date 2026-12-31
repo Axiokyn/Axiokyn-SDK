@@ -3,9 +3,9 @@
 use crate::pieces::Pieces;
 use axiokyn_base::svg::Drawing;
 use axiokyn_base::{picture, png};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 #[repr(C)]
@@ -37,6 +37,9 @@ impl<P> PixelBuffer<P> {
     }
     pub fn height(&self) -> u32 {
         self.height
+    }
+    pub fn dims(&self) -> [u32; 2] {
+        [self.width, self.height]
     }
     pub fn as_slice(&self) -> &[P] {
         &self.pixels
@@ -88,7 +91,7 @@ pub type Pixels = PixelBuffer<PixelRgba>;
 #[allow(clippy::large_enum_variant)]
 enum Kind {
     Pixels { pixels: Pixels, premultiplied: bool },
-    Drawing(Drawing),
+    Drawing(Arc<Drawing>),
     Pieces([u32; 2], Pieces),
 }
 
@@ -98,7 +101,61 @@ type Painted = ([u32; 2], u32);
 struct Picture {
     kind: Kind,
     /// A drawing at the sizes it has been painted, the last one first.
-    painted: RefCell<Vec<(Painted, Pixels)>>,
+    painted: RefCell<Vec<(Painted, Later)>>,
+    /// The size it was shown at with what was painted for another one.
+    behind: Cell<Option<Painted>>,
+}
+
+/// A drawing that is shown stretched, to paint it at its size on any thread
+/// ([`Image::behind`]).
+pub struct Behind(Arc<Drawing>, Painted);
+
+/// The same, already painted ([`Image::arrives`]).
+pub struct Ready(Painted, Pixels);
+
+impl Behind {
+    pub fn paint(self) -> Ready {
+        let Self(d, (fit, steps)) = self;
+        Ready((fit, steps), paint(&d, fit, steps))
+    }
+}
+
+/// Pixels that are made the first time they are wanted, by the thread that
+/// wants them.
+#[derive(Clone)]
+pub struct Later {
+    dims: [u32; 2],
+    pixels: Arc<LazyLock<Pixels, Work>>,
+}
+
+type Work = Box<dyn FnOnce() -> Pixels + Send>;
+
+impl Later {
+    /// `dims`: how large the ones that `work` gives are.
+    pub fn new(dims: [u32; 2], work: impl FnOnce() -> Pixels + Send + 'static) -> Self {
+        Self { dims, pixels: Arc::new(LazyLock::new(Box::new(work))) }
+    }
+    pub fn dims(&self) -> [u32; 2] {
+        self.dims
+    }
+}
+
+impl std::ops::Deref for Later {
+    type Target = Pixels;
+    fn deref(&self) -> &Pixels {
+        &self.pixels
+    }
+}
+
+fn paint(d: &Drawing, fit: [u32; 2], steps: u32) -> Pixels {
+    let [w, h] = d.fitted(fit);
+    Pixels::clone_from_slice(&d.paint([w, h], steps as f32 / 2.0), w, h)
+}
+
+/// How many times larger or smaller one size is than another, by its longest way.
+fn away([w, h]: [u32; 2], fit: [u32; 2]) -> f32 {
+    let [a, b] = [w as f32 / fit[0] as f32, h as f32 / fit[1] as f32].map(|v| v.max(1.0 / v));
+    a.max(b)
 }
 
 /// A picture, or none.
@@ -128,10 +185,20 @@ impl std::fmt::Debug for Image {
 
 /// A picture is painted at a few sizes at most.
 const SIZES: usize = 4;
+/// Drawings smaller than this take no time, and are seen worse at another size.
+const SMALL: u32 = 64;
+/// One painted for a size this many times away is still better than waiting.
+const FAR: f32 = 4.0;
+
+/// In halves of a degree: a step nobody sees, so that a turn that goes on makes
+/// no more than these.
+fn steps_of(turn: f32) -> u32 {
+    (turn.rem_euclid(360.0) * 2.0).round() as u32 % 720
+}
 
 impl Image {
     fn of(kind: Kind) -> Self {
-        Self(Some(Rc::new(Picture { kind, painted: RefCell::default() })))
+        Self(Some(Rc::new(Picture { kind, painted: RefCell::default(), behind: Cell::default() })))
     }
     pub fn from_pixels(pixels: Pixels) -> Self {
         Self::of(Kind::Pixels { pixels, premultiplied: false })
@@ -142,7 +209,7 @@ impl Image {
 
     pub fn from_resource(bytes: &[u8], kind: &str) -> Self {
         match kind {
-            "svg" => Drawing::read(bytes).map(|d| Self::of(Kind::Drawing(d))).unwrap_or_default(),
+            "svg" => Drawing::read(bytes).map(|d| Self::of(Kind::Drawing(d.into()))).unwrap_or_default(),
             _ => png::read(bytes)
                 .map(|p| Self::from_pixels(Pixels::clone_from_slice(&p.rgba, p.width, p.height)))
                 .unwrap_or_default(),
@@ -152,7 +219,7 @@ impl Image {
     /// An icon in SVG, with a style sheet over the ones it has: with that a
     /// desktop gives its colours to the icons of its theme.
     pub fn from_styled_svg(file: &[u8], sheet: &str) -> Self {
-        Drawing::read_styled(file, sheet).map(|d| Self::of(Kind::Drawing(d))).unwrap_or_default()
+        Drawing::read_styled(file, sheet).map(|d| Self::of(Kind::Drawing(d.into()))).unwrap_or_default()
     }
 
     /// One that is as large as `size`, in units, made of these pieces.
@@ -164,6 +231,11 @@ impl Image {
             Kind::Pieces(_, p) => Some(p),
             _ => None,
         }
+    }
+
+    /// How many have it: what is kept for later can go when nobody else does.
+    pub fn holders(&self) -> usize {
+        self.0.as_ref().map_or(0, Rc::strong_count)
     }
 
     /// Its own size, in pixels.
@@ -184,34 +256,82 @@ impl Image {
     /// middle that many degrees; and if their colours are already multiplied
     /// by their alpha. One made of pieces has none.
     pub fn pixels(&self, fit: [u32; 2], turn: f32) -> Option<(Pixels, bool)> {
-        let p = self.0.as_deref()?;
-        // (A step nobody sees: a turn that goes on makes no more than these.)
-        let steps = (turn.rem_euclid(360.0) * 2.0).round() as u32 % 720;
-        if let Kind::Pixels { pixels, premultiplied } = &p.kind
-            && steps == 0
-        {
-            return Some((pixels.clone(), *premultiplied));
+        self.whole(turn).or_else(|| Some((Pixels::clone(&*self.drawn(fit, turn)?), true)))
+    }
+
+    /// The same, for one that is shown as it is.
+    pub(crate) fn whole(&self, turn: f32) -> Option<(Pixels, bool)> {
+        match &self.0.as_deref()?.kind {
+            Kind::Pixels { pixels, premultiplied } if steps_of(turn) == 0 => Some((pixels.clone(), *premultiplied)),
+            _ => None,
         }
+    }
+
+    /// The same, for one that has to be painted.
+    pub(crate) fn drawn(&self, fit: [u32; 2], turn: f32) -> Option<Later> {
+        let p = self.0.as_deref()?;
+        let steps = steps_of(turn);
         if fit.contains(&0) || self.pieces().is_some() {
             return None;
         }
+        p.behind.set(None);
         let mut all = p.painted.borrow_mut();
         if let Some(i) = all.iter().position(|x| x.0 == (fit, steps)) {
             all[..=i].rotate_right(1);
-            return Some((all[0].1.clone(), true));
+            return Some(all[0].1.clone());
         }
-        let turn = steps as f32 / 2.0;
         let out = match &p.kind {
             Kind::Drawing(d) => {
-                let [w, h] = d.fitted(fit);
-                Pixels::clone_from_slice(&d.paint([w, h], turn), w, h)
+                let d = d.clone();
+                Later::new(d.fitted(fit), move || paint(&d, fit, steps))
             }
-            Kind::Pixels { pixels, premultiplied } => turned(pixels, *premultiplied, fit, turn),
+            Kind::Pixels { pixels, premultiplied } => {
+                let (pixels, premultiplied) = (pixels.clone(), *premultiplied);
+                Later::new(fit, move || turned(&pixels, premultiplied, fit, steps as f32 / 2.0))
+            }
             Kind::Pieces(..) => return None,
         };
         all.truncate(SIZES - 1);
         all.insert(0, ((fit, steps), out.clone()));
-        Some((out, true))
+        Some(out)
+    }
+
+    /// A large drawing as it was painted for a size near this one, for while it
+    /// grows or shrinks: painting it takes long, and at each frame it is another.
+    /// [`Self::behind`] then has something to say.
+    pub(crate) fn near(&self, fit: [u32; 2], turn: f32) -> Option<Later> {
+        let p = self.0.as_deref()?;
+        if !matches!(p.kind, Kind::Drawing(_)) || fit[0].max(fit[1]) < SMALL || fit.contains(&0) {
+            return None;
+        }
+        let steps = steps_of(turn);
+        let all = p.painted.borrow();
+        let turned = all.iter().filter(|x| x.0.1 == steps).map(|x| (away(x.0.0, fit), x));
+        let (_, (at, pixels)) = turned.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|x| x.0 < FAR)?;
+        p.behind.set((at.0 != fit).then_some((fit, steps)));
+        Some(pixels.clone())
+    }
+
+    /// While something grows or shrinks ([`crate::pieces::Group::moving`]) its
+    /// large drawings are the ones there were, stretched. This is what it
+    /// takes to have the one that goes there, if the one that is shown is `far`
+    /// times larger or smaller, or more: it is painted on another thread and
+    /// given to [`Self::arrives`].
+    pub fn behind(&self, far: f32) -> Option<Behind> {
+        let p = self.0.as_deref()?;
+        let (Kind::Drawing(d), Some((fit, steps))) = (&p.kind, p.behind.get()) else { return None };
+        let all = p.painted.borrow();
+        let near = all.iter().filter(|x| x.0.1 == steps).any(|x| x.0.0 == fit || away(x.0.0, fit) < far);
+        (!near).then(|| Behind(d.clone(), (fit, steps)))
+    }
+
+    /// One that was behind is there. Whoever shows it is painted again.
+    pub fn arrives(&self, Ready(at, pixels): Ready) {
+        let Some(p) = self.0.as_deref() else { return };
+        let mut all = p.painted.borrow_mut();
+        all.retain(|x| x.0 != at);
+        all.truncate(SIZES - 1);
+        all.insert(0, (at, Later::new(pixels.dims(), || pixels)));
     }
 }
 
@@ -269,6 +389,20 @@ mod tests {
             p.as_slice().chunks(4).map(|r| r.iter().map(|p| (p.a > 127) as u8).collect::<Vec<_>>()).collect::<Vec<_>>()
         };
         assert_eq!(rows(0.0), vec![vec![1, 1, 0, 0]; 4]);
+        // While it grows, the one there is; small, or far from it, none is.
+        image.pixels([100, 100], 0.0);
+        let near = |side| image.near([side; 2], 0.0).map(|p| p.width());
+        assert_eq!([near(120), near(80), near(410), near(4)], [Some(100), Some(100), None, None]);
+        // The one that goes there is painted apart.
+        assert!(image.behind(1.0).is_some() && image.behind(1.5).is_none(), "80 is not that far from 100");
+        assert_eq!(near(160), Some(100));
+        let behind = image.behind(1.5).expect("100 is far from 160");
+        assert_eq!(near(161), Some(100));
+        let ready = std::thread::spawn(|| behind.paint()).join().expect("it paints");
+        image.arrives(ready);
+        assert_eq!((near(161), near(160)), (Some(160), Some(160)));
+        assert!(image.behind(1.0).is_none(), "it is there");
+        assert_eq!(image.pixels([160; 2], 0.0).unwrap().0.width(), 160);
         assert_eq!(rows(90.0), [[1; 4], [1; 4], [0; 4], [0; 4]], "the left goes up");
     }
 }

@@ -69,7 +69,7 @@ pub use list::{
     UniformListDecoration, UniformListScrollHandle, UniformListScrollState, list, uniform_list,
 };
 pub use paint::{PaintQuad, Path, PathBuilder, fill};
-pub use picture::{AssetSource, Image, ImageFormat};
+pub use picture::{AssetSource, Image, ImageFormat, inner_shadow, shadow};
 pub use platform::{Application, PathPromptOptions, WindowBounds, WindowOptions, application};
 pub use style::{
     Align, BoxShadow, Cut, Display, FontFeatures, FontWeight, Overflow, StyleRefinement, Styled, TextAlign,
@@ -96,4 +96,10 @@ pub enum CursorStyle {
     ResizeUpDown,
     ResizeUpLeftDownRight,
     ResizeUpRightDownLeft,
+    ResizeColumn,
+    ResizeRow,
+    Crosshair,
+    OpenHand,
+    ClosedHand,
+    OperationNotAllowed,
 }

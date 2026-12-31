@@ -266,6 +266,11 @@ pub fn block_on<R>(f: impl Future<Output = R>) -> R {
 pub struct BackgroundExecutor;
 
 impl BackgroundExecutor {
+    /// What time it is for the app: in a [`crate::stage::Stage`], the one it
+    /// says.
+    pub fn now(&self) -> std::time::Instant {
+        gui::timer::now()
+    }
     /// Ends after that long. Only from the thread of the windows.
     pub fn timer(&self, after: Duration) -> Task<()> {
         let (tx, rx) = oneshot::channel();

@@ -177,7 +177,9 @@ kit::read_picture(&path, [320, 200], |kit, picture| kit.window().global::<App>()
 
 `watch` tells what is new, changed or gone in a folder (`true`: and in all the
 ones inside) or of one file, until what it gives is dropped. What happens
-together is told together. `read_picture` reads PNG, JPEG, WebP, GIF (its first
+together is told together. `kit::Watch::inside` also asks which of the folders
+inside are worth it: one with thousands of them takes a while, and the system
+has a limit. `read_picture` reads PNG, JPEG, WebP, GIF (its first
 picture) and BMP on another thread, no larger than it is asked for, turned as
 the camera says.
 

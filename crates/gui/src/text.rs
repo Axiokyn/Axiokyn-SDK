@@ -10,13 +10,15 @@ mod lines;
 #[cfg(test)]
 mod tests;
 
-use crate::draw::{self, Key, Paint, Rect, Shape, Sheet, Stencil, Texture};
+use crate::draw::{self, Key, Mask, Of, Paint, Rect, Shape, Sheet, Stencil, Texture};
 use crate::image::PixelRgba;
 use crate::value::{Color, SharedText};
 use axiokyn_base::font::{Look as Brushed, Pixels};
+use axiokyn_base::path::Step;
 use lines::{Line, Look, Paragraph, Shown};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::num::NonZeroU16;
 use std::ops::Range;
 use std::rc::Rc;
@@ -65,24 +67,59 @@ struct Glyph {
 
 enum Ink {
     None,
-    Mask(Box<[u8]>),
+    Mask(Mask),
     Colors(Box<[PixelRgba]>),
 }
 
 impl Glyph {
     fn bytes(&self) -> usize {
-        size_of::<Self>()
-            + match &self.pixels {
-                Ink::None => 0,
-                Ink::Mask(m) => m.len(),
-                Ink::Colors(c) => c.len() * 4,
-            }
+        let of_each = match &self.pixels {
+            Ink::None => 0,
+            Ink::Mask(_) => 1,
+            Ink::Colors(_) => 4,
+        };
+        size_of::<Self>() + (self.width * self.height) as usize * of_each
     }
 }
 
 /// The face, the letter, the part of a pixel it is moved, and the colour of
 /// the text if it matters.
 type GlyphKey = (u32, NonZeroU16, u8, u32);
+
+/// Mixes the few numbers of a [`GlyphKey`]: letters are looked for by the
+/// thousand in each frame, and nobody chooses them to make it slow.
+#[derive(Default)]
+struct Quick(u64);
+
+impl Quick {
+    #[inline]
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(23) ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|b| self.add(*b as u64));
+    }
+    #[inline]
+    fn write_u8(&mut self, v: u8) {
+        self.add(v as u64);
+    }
+    #[inline]
+    fn write_u16(&mut self, v: u16) {
+        self.add(v as u64);
+    }
+    #[inline]
+    fn write_u32(&mut self, v: u32) {
+        self.add(v as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        // (The map looks at both ends.)
+        self.0 ^ self.0 >> 32
+    }
+}
 
 /// Letters kept, in bytes; with more, the ones that are not being used go.
 const KEPT: usize = 1 << 20;
@@ -91,9 +128,11 @@ const PLACES: i32 = 4;
 
 struct Letters {
     fonts: fonts::Fonts,
-    /// A font at a size: each one has its own pixels.
-    faces: Vec<(u32, f32)>,
-    glyphs: HashMap<GlyphKey, Glyph>,
+    /// A font at a size, and how much it leans: each one has its own pixels.
+    faces: Vec<(u32, f32, f32)>,
+    /// Which one each of them is.
+    numbers: HashMap<(u32, u32, u32), u32>,
+    glyphs: HashMap<GlyphKey, Glyph, BuildHasherDefault<Quick>>,
     bytes: usize,
     frame: u32,
 }
@@ -121,7 +160,8 @@ pub fn begin_frame() {
 
 impl Letters {
     fn new(fonts: fonts::Fonts) -> Self {
-        Self { fonts, faces: Vec::new(), glyphs: HashMap::new(), bytes: 0, frame: 0 }
+        let (faces, numbers, glyphs) = Default::default();
+        Self { fonts, faces, numbers, glyphs, bytes: 0, frame: 0 }
     }
 
     /// `None` if there are no fonts.
@@ -147,41 +187,79 @@ impl Letters {
     }
 
     /// The number of a font at a size.
-    fn face(&mut self, font: u32, size: f32) -> u32 {
-        let i = self.faces.iter().position(|f| *f == (font, size)).unwrap_or_else(|| {
-            self.faces.push((font, size));
-            self.faces.len() - 1
-        });
-        i as u32
+    fn face(&mut self, font: u32, size: f32, lean: f32) -> u32 {
+        *self.numbers.entry((font, size.to_bits(), lean.to_bits())).or_insert_with(|| {
+            self.faces.push((font, size, lean));
+            self.faces.len() as u32 - 1
+        })
     }
 
     fn glyph(&mut self, face: u32, id: NonZeroU16, place: u8, color: Color) -> (Key, &Glyph) {
-        let (font, size) = self.faces[face as usize];
+        let (font, size, lean) = self.faces[face as usize];
         let f = &self.fonts.faces[font as usize];
         let rgb = if f.colored { color.bits() & 0xff_ffff } else { 0 };
         let g = self.glyphs.entry((face, id, place, rgb)).or_insert_with(|| {
-            let g = paint_glyph(f, size, id, place, rgb);
+            let g = paint_glyph(f, size, lean, id, place, rgb);
             self.bytes += g.bytes();
             g
         });
         g.used = self.frame;
         (Key::Letter(face, id.get(), place, rgb), g)
     }
+
+    /// Paints a letter. `at`: where it starts, on the line it stands on, in
+    /// pixels. `faded` is `c` with less of it, if something around says so.
+    #[allow(clippy::too_many_arguments)]
+    fn put(
+        &mut self,
+        canvas: &mut dyn Sheet,
+        face: u32,
+        id: NonZeroU16,
+        at: [f32; 2],
+        c: Color,
+        faded: Color,
+        paint: &Paint,
+        clip: Rect,
+        rounds: &[Shape],
+    ) {
+        let quarters = (at[0] * PLACES as f32).round() as i32;
+        let (x, place) = (quarters.div_euclid(PLACES), quarters.rem_euclid(PLACES) as u8);
+        let y = at[1].round() as i32;
+        let (key, g) = self.glyph(face, id, place, c);
+        let (x, y) = (x + g.left, y + g.top);
+        let all = Rect::new(x, y, x + g.width, y + g.height);
+        let Some(r) = all.and(&clip).filter(|r| canvas.touches(r)) else { return };
+        match &g.pixels {
+            Ink::None => {}
+            Ink::Mask(mask) => canvas.stencil(r, rounds, &Stencil { key, mask, area: all, paint }),
+            Ink::Colors(pixels) => {
+                let size = [g.width, g.height];
+                let alpha = faded.alpha() as u32;
+                let of = Of::Letter(&key, pixels);
+                let what = Texture { of, size, premultiplied: true, to: all, tint: None, alpha };
+                canvas.texture(r, rounds, &what);
+            }
+        }
+    }
 }
 
-fn paint_glyph(f: &fonts::Face, size: f32, id: NonZeroU16, place: u8, rgb: u32) -> Glyph {
+fn paint_glyph(f: &fonts::Face, size: f32, lean: f32, id: NonZeroU16, place: u8, rgb: u32) -> Glyph {
     let look = Brushed {
         size,
         away: place as f32 / PLACES as f32,
-        lean: 0.0,
+        lean,
         place: &f.place,
         colour: [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8],
     };
+    if let Some(s) = f.font.shape(id.get(), &look) {
+        let ([left, top], width, height) = (s.at, s.width as i32, s.height as i32);
+        return Glyph { left, top, width, height, pixels: Ink::Mask(Mask::new(move || s.mask())), used: 0 };
+    }
     let Some(d) = f.font.draw(id.get(), &look) else {
         return Glyph { left: 0, top: 0, width: 0, height: 0, pixels: Ink::None, used: 0 };
     };
     let pixels = match d.pixels {
-        Pixels::Mask(m) => Ink::Mask(m.into()),
+        Pixels::Mask(m) => Ink::Mask(Mask::new(move || m)),
         Pixels::Colours(all) => Ink::Colors(all.iter().map(|&[r, g, b, a]| PixelRgba { r, g, b, a }).collect()),
     };
     Glyph { left: d.at[0], top: d.at[1], width: d.width as i32, height: d.height as i32, pixels, used: 0 }
@@ -509,7 +587,7 @@ impl Text {
                 }
                 let to = out.letters.len() as u32;
                 if to > from {
-                    let face = letters.face(font, self.style.size * self.scale);
+                    let face = letters.face(font, self.style.size * self.scale, 0.0);
                     parts(&(x..end), &spans, |selected, part| {
                         out.runs.push(Run { face, letters: from..to, selected, part });
                     });
@@ -517,7 +595,7 @@ impl Text {
             }
             if let (Some(d), Some(c)) = (dots, &cut) {
                 if let Some(id) = NonZeroU16::new(d.id) {
-                    let face = letters.face(d.font, self.style.size * self.scale);
+                    let face = letters.face(d.font, self.style.size * self.scale, 0.0);
                     let from = out.letters.len() as u32;
                     out.letters.push(At { id, x: c.x, y });
                     out.runs.push(Run { face, letters: from..from + 1, selected: false, part: None });
@@ -687,47 +765,14 @@ impl Placed {
         with(|f| {
             for run in &self.runs {
                 let c = if run.selected { inks.selected } else { inks.text };
-                let faded = match alpha < 1.0 {
-                    true => draw::with_opacity(c, (alpha.max(0.0) * 255.0 + 0.5) as u32),
-                    false => c,
-                };
+                let faded = faded(c, alpha);
                 let paint = Paint::Solid(draw::premultiply(faded));
                 let mut clip = clip;
                 if let Some([x0, x1]) = run.part.map(&part) {
                     (clip.x0, clip.x1) = (clip.x0.max(x0), clip.x1.min(x1));
                 }
                 for l in &self.letters[run.letters.start as usize..run.letters.end as usize] {
-                    let quarters = ((at[0] + l.x) * PLACES as f32).round() as i32;
-                    let (x, place) = (quarters.div_euclid(PLACES), quarters.rem_euclid(PLACES) as u8);
-                    let y = (at[1] + l.y).round() as i32;
-                    let (key, g) = f.glyph(run.face, l.id, place, c);
-                    let (x, y) = (x + g.left, y + g.top);
-                    let all = Rect::new(x, y, x + g.width, y + g.height);
-                    let Some(r) = all.and(&clip) else { continue };
-                    if !canvas.touches(&r) {
-                        continue;
-                    }
-                    match &g.pixels {
-                        Ink::None => {}
-                        Ink::Mask(mask) => {
-                            canvas.stencil(r, rounds, &Stencil { key, mask, area: all, paint: &paint });
-                        }
-                        Ink::Colors(pixels) => {
-                            let size = [g.width, g.height];
-                            let alpha = faded.alpha() as u32;
-                            let what = Texture {
-                                key,
-                                owner: None,
-                                pixels,
-                                size,
-                                premultiplied: true,
-                                to: all,
-                                tint: None,
-                                alpha,
-                            };
-                            canvas.texture(r, rounds, &what);
-                        }
-                    }
+                    f.put(canvas, run.face, l.id, [at[0] + l.x, at[1] + l.y], c, faded, &paint, clip, rounds);
                 }
             }
         });
@@ -737,8 +782,144 @@ impl Placed {
     }
 }
 
+fn faded(c: Color, alpha: f32) -> Color {
+    if alpha < 1.0 { draw::with_opacity(c, (alpha.max(0.0) * 255.0 + 0.5) as u32) } else { c }
+}
+
 fn fill_caret(canvas: &mut dyn Sheet, area: Rect, clip: Rect, rounds: &[Shape], c: Color) {
     if let Some(r) = area.and(&clip) {
         canvas.fill(r, rounds, &Paint::Solid(draw::premultiply(c)));
+    }
+}
+
+// ------------------------------------------- for who lays its own lines
+
+/// A letter of a text in a single line, that was not placed anywhere yet.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Letter {
+    /// The byte of the text it comes from.
+    pub at: usize,
+    /// Its font, and which one it is there.
+    pub font: u32,
+    pub id: u16,
+    /// From the start of the line and from where the letters stand, in units.
+    pub x: f32,
+    pub y: f32,
+    /// What it takes, if it is the first of the ones a person sees as one.
+    pub width: f32,
+}
+
+/// The letters of a text as they are seen, from left to right, and how wide all
+/// of it is. It is not cut: what ends a line is for who asks.
+pub fn letters(text: &str, s: &Style) -> (Vec<Letter>, f32) {
+    let shaped = with(|f| {
+        let look = f.look(s, 1.0)?;
+        let mut p = Paragraph::new(&mut f.fonts, text, 0..text.len(), &look, Wrap::No);
+        p.cut(None, false);
+        Some(p)
+    });
+    let Some((p, l)) = shaped.as_ref().and_then(|p| Some((p, p.lines.first()?))) else { return (Vec::new(), 0.0) };
+    let mut all = Vec::with_capacity(text.len());
+    for (at, s) in p.starts(l).zip(p.shown(l)) {
+        let one = |(i, g): (usize, &lines::Glyph)| Letter {
+            at,
+            font: s.face,
+            id: g.id,
+            x: s.x + g.x,
+            y: g.y,
+            width: if i == 0 { s.width } else { 0.0 },
+        };
+        all.extend(s.glyphs.iter().enumerate().map(one));
+    }
+    (all, l.width)
+}
+
+/// The shape of a letter in a text of size 1, from where it stands and with `y`
+/// going down: for who has to turn it, or to know what it covers.
+pub fn outline(font: u32, id: u16) -> Vec<Step> {
+    with(|f| {
+        let face = &f.fonts.faces[font as usize];
+        let by = 1.0 / face.font.units as f32;
+        let steps = face.font.outline(id, &face.place).unwrap_or_default();
+        steps.into_iter().map(|s| s.map(|[x, y]| [x * by, -y * by])).collect()
+    })
+}
+
+/// Letters where someone put them, in units: they can be painted at any scale.
+#[derive(Clone, Default, Debug)]
+pub struct Written {
+    runs: Vec<Same>,
+    letters: Vec<Letter>,
+}
+
+/// Letters painted the same.
+#[derive(Clone, PartialEq, Debug)]
+struct Same {
+    font: u32,
+    size: f32,
+    lean: f32,
+    color: Color,
+    count: usize,
+}
+
+impl PartialEq for Written {
+    fn eq(&self, o: &Self) -> bool {
+        std::ptr::eq(self, o) || self.runs == o.runs && self.letters == o.letters
+    }
+}
+
+impl Written {
+    /// `lean`: in degrees, for a font that has no slanted letters.
+    pub fn push(&mut self, l: Letter, size: f32, lean: f32, color: Color) {
+        self.letters.push(l);
+        match self.runs.last_mut() {
+            Some(r) if (r.font, r.size, r.lean, r.color) == (l.font, size, lean, color) => r.count += 1,
+            _ => self.runs.push(Same { font: l.font, size, lean, color, count: 1 }),
+        }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.letters.is_empty()
+    }
+
+    /// `at`: where it starts, in pixels.
+    pub(crate) fn draw(
+        &self,
+        canvas: &mut dyn Sheet,
+        at: [f32; 2],
+        scale: f32,
+        clip: Rect,
+        rounds: &[Shape],
+        alpha: f32,
+        moving: bool,
+    ) {
+        with(|f| {
+            // While something grows, its letters do not have a size of their
+            // own at every step, nor all the places in a pixel.
+            let (sizes, places) = if moving { (4.0, PLACES / 2) } else { (16.0, PLACES) };
+            let mut from = 0;
+            for run in &self.runs {
+                let letters = &self.letters[from..from + run.count];
+                from += run.count;
+                let size = (run.size * scale * sizes).round() / sizes;
+                if size <= 0.0 || run.color.alpha() == 0 {
+                    continue;
+                }
+                let face = f.face(run.font, size, run.lean);
+                let faded = faded(run.color, alpha);
+                let paint = Paint::Solid(draw::premultiply(faded));
+                let (above, below) = (clip.y0 as f32 - size * 2.0, clip.y1 as f32 + size * 2.0);
+                let (left, right) = (clip.x0 as f32 - size * 3.0, clip.x1 as f32 + size * 3.0);
+                for l in letters {
+                    let (x, y) = (at[0] + l.x * scale, at[1] + l.y * scale);
+                    let x = if moving { (x * places as f32).round() / places as f32 } else { x };
+                    if !(above..below).contains(&y) || !(left..right).contains(&x) {
+                        continue;
+                    }
+                    if let Some(id) = NonZeroU16::new(l.id) {
+                        f.put(canvas, face, id, [x, y], run.color, faded, &paint, clip, rounds);
+                    }
+                }
+            }
+        });
     }
 }

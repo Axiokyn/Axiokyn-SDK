@@ -192,3 +192,20 @@ fn the_height_of_a_line() {
         }
     }
 }
+
+#[test]
+fn letters_for_who_lays_its_own_lines() {
+    let mut t = text("fi x", Wrap::No);
+    let width = t.size(None)[0];
+    let (all, long) = letters("fi x", &t.style);
+    assert!((long - width).abs() < 0.01, "{long} {width}");
+    assert_eq!(all.iter().map(|l| l.at).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    assert!(all.windows(2).all(|w| (w[0].x + w[0].width - w[1].x).abs() < 0.01));
+    assert_eq!(letters("", &t.style), (Vec::new(), 0.0));
+    // What is the same is kept together.
+    let mut w = Written::default();
+    let red = Color::from_bits(0xffff_0000);
+    all.iter().for_each(|l| w.push(*l, 20.0, 0.0, if l.at < 2 { red } else { Color::default() }));
+    assert_eq!(w.runs.iter().map(|r| r.count).collect::<Vec<_>>(), [2, 2]);
+    assert!(w == w.clone() && w != Written::default());
+}

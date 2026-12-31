@@ -6,12 +6,12 @@
 //! goes to the nearest pixel on its own: two that touch still do.
 
 use crate::defs::{NONE, REPEATER, item};
-use crate::draw::{self, Area, Key, Paint, Rect, Region, Rounded, Shape, Sheet, Stencil, Texture, round};
+use crate::draw::{self, Area, Key, Mask, Of, Paint, Rect, Region, Rounded, Shape, Sheet, Stencil, Texture, round};
 use crate::graph;
 use crate::image::Image;
 use crate::path::{self, Cap, Fit, Join, Outline, Rule, Step, Stroke, Style};
-use crate::pieces::{Piece, Pieces};
-use crate::text::{Inks, Placed};
+use crate::pieces::{Change, Group, Piece, Pieces};
+use crate::text::{Inks, Placed, Written};
 use crate::tree::Tree;
 use crate::value::{Brush, Color};
 use std::cell::RefCell;
@@ -27,9 +27,13 @@ pub enum Look {
     Fill(Brush),
     Box(Rc<Boxed>),
     Text(Rc<Placed>, Rc<Inks>),
+    /// The ones of someone that lays its own lines, at any scale.
+    Letters(Rc<Written>),
     Picture(Rc<Picture>),
     Curve(Rc<Curve>),
     Pieces(Pieces),
+    /// Only among the pieces of a picture.
+    Group(Rc<Group>),
     /// Its children are not seen outside; the border and the corners, if any.
     Clip(Option<Rc<Frame>>),
     Fade(f32),
@@ -193,6 +197,11 @@ impl Around {
         let clip = shared(self.clip, p.clip)?;
         let own = Self { clip, alpha: self.alpha * p.alpha, ..*self }.moved([p.place[0], p.place[1]]);
         Some(own)
+    }
+
+    /// The same place, where everything is this many times as large.
+    fn larger(self, by: f32) -> Self {
+        Self { at: self.at.map(|v| v / by), clip: self.clip.map(|v| v / by), ..self }
     }
 
     /// The pixels something of this size is painted on, of the ones it can be.
@@ -361,7 +370,7 @@ impl<'a> Update<'a> {
             };
             let same_place = !(why.repaint || resized || inner.at != old.1 || drawn != old.2);
             if let (true, Look::Pieces(new), Look::Pieces(old), Some(_)) = (same_place, &p.look, &before, visible) {
-                new.changes(old, |p| piece_drawn(p, &inner, drawn, self.scale), self.region);
+                add_changes(new, old, &inner, drawn, self.scale, self.region);
             } else if look_changed || !same_place {
                 self.region.add(old.2);
                 self.region.add(drawn);
@@ -410,12 +419,26 @@ impl<'a> Update<'a> {
     }
 }
 
+/// Adds the pixels of what is not the same in some pieces.
+fn add_changes(new: &Pieces, old: &Pieces, around: &Around, visible: Rect, scale: f32, region: &mut Region) {
+    new.changes(old, &mut |c| match c {
+        Change::Whole(p) => piece_drawn(p, around, visible, scale).into_iter().for_each(|r| region.add(r)),
+        Change::Inside(new, old) => {
+            let (Look::Group(a), Look::Group(b)) = (&new.look, &old.look) else { return };
+            let (Some(own), Some(seen)) = (around.piece(new), piece_drawn(new, around, visible, scale)) else { return };
+            if a.zoom > 0.0 {
+                add_changes(&a.pieces, &b.pieces, &own.larger(a.zoom), seen, scale * a.zoom, region);
+            }
+        }
+    });
+}
+
 /// The pixels of a piece, of the ones its picture is on.
 fn piece_drawn(p: &Piece, around: &Around, visible: Rect, scale: f32) -> Option<Rect> {
     let own = around.piece(p)?;
     let visible = own.visible(&[], scale)?.and(&visible)?;
     // Its letters may be taller than the line they are in.
-    let more = if matches!(p.look, Look::Text(..)) { p.place[3].min(40.0) / 3.0 } else { 0.0 };
+    let more = if matches!(p.look, Look::Text(..) | Look::Letters(_)) { p.place[3].min(40.0) / 3.0 } else { 0.0 };
     let r = pixels([-more, -more, p.place[2] + more * 2.0, p.place[3] + more * 2.0], own.at, scale);
     r.round_out().and(&visible)
 }
@@ -472,11 +495,13 @@ pub struct Painter<'a> {
     pub scale: f32,
     pub sheet: &'a mut dyn Sheet,
     rounds: Vec<Shape>,
+    /// Inside of a group on its way to another size.
+    moving: bool,
 }
 
 impl<'a> Painter<'a> {
     pub fn new(size: [i32; 2], scale: f32, sheet: &'a mut dyn Sheet) -> Self {
-        Self { size, scale, sheet, rounds: Vec::new() }
+        Self { size, scale, sheet, rounds: Vec::new(), moving: false }
     }
 
     /// What is behind everything.
@@ -489,6 +514,15 @@ impl<'a> Painter<'a> {
     pub fn tree(&mut self, t: &Rc<Tree>, at: [f32; 2]) {
         self.rounds.clear();
         self.element(t, 0, Around::new(self.size, self.scale, at));
+    }
+
+    /// Pieces that are in no window, over what there is.
+    pub fn pieces(&mut self, all: &[Piece]) {
+        self.rounds.clear();
+        let around = Around::new(self.size, self.scale, [0.0; 2]);
+        if let Some(visible) = around.visible(&[], self.scale) {
+            all.iter().for_each(|p| self.piece(p, &around, visible));
+        }
     }
 
     fn element(&mut self, t: &Rc<Tree>, node: u32, around: Around) {
@@ -553,9 +587,29 @@ impl<'a> Painter<'a> {
             }
             Look::Picture(p) => self.picture(p, &area, visible, alpha),
             Look::Curve(c) => self.curve(c, size, &area, visible, alpha),
+            Look::Letters(w) => {
+                let at = around.at.map(|v| v * self.scale);
+                let rounds = &self.rounds[..around.rounds];
+                w.draw(self.sheet, at, self.scale, visible, rounds, around.alpha, self.moving);
+            }
             Look::Pieces(all) => all.iter().for_each(|p| self.piece(p, around, visible)),
+            Look::Group(g) => self.group(g, *around, size),
             Look::None | Look::Clip(_) | Look::Fade(_) => {}
         }
+    }
+
+    fn group(&mut self, g: &Group, mut own: Around, size: [f32; 2]) {
+        let (rounds, scale, moving) = (own.rounds, self.scale, self.moving);
+        if g.zoom > 0.0 && own.cut(size, g.frame.as_ref(), &mut self.rounds, scale) {
+            self.scale = scale * g.zoom;
+            self.moving |= g.moving;
+            let own = own.larger(g.zoom);
+            if let Some(visible) = own.visible(&self.rounds[..own.rounds], self.scale) {
+                g.pieces.iter().for_each(|p| self.piece(p, &own, visible));
+            }
+            (self.scale, self.moving) = (scale, moving);
+        }
+        self.rounds.truncate(rounds);
     }
 
     fn piece(&mut self, p: &Piece, around: &Around, visible: Rect) {
@@ -609,14 +663,18 @@ impl<'a> Painter<'a> {
         if !self.sheet.touches(&seen) {
             return;
         }
-        let Some((data, premultiplied)) = p.image.pixels([to.width() as u32, to.height() as u32], p.turn) else {
-            return;
+        let fit = [to.width() as u32, to.height() as u32];
+        let near = if self.moving { p.image.near(fit, p.turn) } else { None };
+        let there = p.image.whole(p.turn);
+        let drawn = if there.is_none() { near.or_else(|| p.image.drawn(fit, p.turn)) } else { None };
+        let (of, size, premultiplied) = match (&there, &drawn) {
+            (Some((pixels, premultiplied)), _) => (Of::Picture(pixels), pixels.dims(), *premultiplied),
+            (_, Some(later)) => (Of::Drawing(later), later.dims(), true),
+            _ => return,
         };
         let what = Texture {
-            key: data.key(),
-            owner: Some(&data),
-            pixels: data.as_slice(),
-            size: [data.width() as i32, data.height() as i32],
+            of,
+            size: size.map(|v| v as i32),
             premultiplied,
             to,
             tint: (p.tint.alpha() > 0).then_some(p.tint),
@@ -642,7 +700,8 @@ impl<'a> Painter<'a> {
             if !paint.is_clear() {
                 let (w, h) = (whole.width() as u32, whole.height() as u32);
                 let key = Key::Curve(path::fingerprint(steps, &style, w, h));
-                let mask = if self.sheet.has(&key) { Vec::new() } else { path::mask(steps, style, w, h) };
+                let steps = steps.to_vec();
+                let mask = Mask::new(move || path::mask(&steps, style, w, h));
                 self.sheet.stencil(seen, &self.rounds, &Stencil { key, mask: &mask, area: whole, paint: &paint });
             }
         };

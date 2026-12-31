@@ -16,7 +16,7 @@ use filter::Filter;
 use paint::paint;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 use xml::Element;
 
 /// A drawing, ready to paint at any size.
@@ -28,7 +28,7 @@ pub struct Drawing {
 
 enum Part {
     Shape {
-        steps: Rc<[Step]>,
+        steps: Arc<[Step]>,
         style: Style,
         paint: Paint,
         place: Transform,
@@ -46,14 +46,14 @@ enum Part {
 struct Group {
     parts: Vec<Part>,
     opacity: f32,
-    clip: Option<Rc<[Clip]>>,
+    clip: Option<Arc<[Clip]>>,
     /// What says how much is seen of it: as bright as it is, or as opaque.
     mask: Option<Box<(Group, bool)>>,
     filter: Option<Filter>,
 }
 
 struct Clip {
-    steps: Rc<[Step]>,
+    steps: Arc<[Step]>,
     rule: Rule,
     place: Transform,
 }
@@ -61,7 +61,7 @@ struct Clip {
 #[derive(Clone)]
 enum Paint {
     Plain([f32; 4]),
-    Gradient(Rc<Gradient>, f32),
+    Gradient(Arc<Gradient>, f32),
 }
 
 /// Inside of other things only so far, and only so many things: a drawing that
@@ -296,7 +296,11 @@ impl Drawing {
     fn paint_at(&self, place: &Transform, [w, h]: [u32; 2]) -> Vec<u8> {
         let mut out = vec![[0.0; 4]; w as usize * h as usize];
         paint(&self.parts, place, [w, h], &mut out);
-        out.iter().flat_map(|p| p.map(|v| (v * 255.0 + 0.5) as u8)).collect()
+        let mut bytes = vec![0; out.len() * 4];
+        for (to, p) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&out).filter(|x| x.1[3] > 0.0) {
+            *to = p.map(|v| (v * 255.0 + 0.5) as u8);
+        }
+        bytes
     }
 }
 
@@ -353,8 +357,8 @@ impl<'a> Reader<'a> {
             "image" if self.pictures => own.extend(self.picture(e, &place)),
             _ => {
                 let Some(steps) = self.shape(e) else { return };
-                let steps: Rc<[Step]> = steps.into();
-                let mut add = |text, by, style, along: &Rc<[Step]>| {
+                let steps: Arc<[Step]> = steps.into();
+                let mut add = |text, by, style, along: &Arc<[Step]>| {
                     if let Some(paint) = self.paint(text, &look, by, &steps) {
                         own.push(Part::Shape { steps: along.clone(), style, paint, place });
                     }
@@ -416,10 +420,10 @@ impl<'a> Reader<'a> {
         [0, 1].map(|i| size[i].and_then(|t| length(t, self.size[i])).unwrap_or(self.size[i]))
     }
 
-    fn clip(&self, e: &'a Element, place: &Transform, bounds: Option<[f32; 4]>) -> Rc<[Clip]> {
+    fn clip(&self, e: &'a Element, place: &Transform, bounds: Option<[f32; 4]>) -> Arc<[Clip]> {
         let mut base = e.get("transform").and_then(transform).unwrap_or_default().then(place);
         if e.get("clipPathUnits") == Some("objectBoundingBox") {
-            let Some(bounds) = bounds else { return Rc::new([]) };
+            let Some(bounds) = bounds else { return Arc::new([]) };
             base = unit(bounds).then(&base);
         }
         let own = Look::default().of(e, 1.0);
@@ -592,7 +596,7 @@ impl<'a> Reader<'a> {
             Some("repeat") => Spread::Repeat,
             _ => Spread::Pad,
         };
-        Some(Paint::Gradient(Rc::new(Gradient { round, back, spread, stops }), by))
+        Some(Paint::Gradient(Arc::new(Gradient { round, back, spread, stops }), by))
     }
 }
 

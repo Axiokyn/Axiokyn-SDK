@@ -6,8 +6,8 @@ use axiokyn_view::stage::Stage;
 use axiokyn_view::{
     Anchor, AppContext, AssetSource, Bounds, ClickEvent, Context, Entity, FluentBuilder, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle, Window, WindowBounds, WindowId,
-    WindowOptions, anchored, deferred, div, point, px, relative, rgb, size, uniform_list,
+    ScrollWheelEvent, StatefulInteractiveElement, Styled, Subscription, UniformListScrollHandle, Window, WindowBounds,
+    WindowId, WindowOptions, anchored, deferred, div, point, px, relative, rgb, size, uniform_list,
 };
 use std::borrow::Cow;
 use std::time::Duration;
@@ -438,4 +438,174 @@ fn a_press_that_was_stopped_goes_no_further() {
     s.type_text("a");
     assert_eq!(state().0.len(), 3);
     assert_eq!(s.update(|cx| page.read(cx).field.read(cx).value().to_string()), "a");
+}
+
+/// Draws a page of its own, that was laid out once.
+struct Page(axiokyn_gui::pieces::Pieces, f32);
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (pieces, zoom) = (self.0.clone(), self.1);
+        let paint = move |b: Bounds<_>, _, w: &mut Window, _: &mut _| w.paint_pieces(b, zoom, pieces);
+        div().size_full().p(px(10.)).bg(rgb(0xffffff)).child(axiokyn_view::canvas(|_, _, _| (), paint).size_full())
+    }
+}
+
+#[test]
+fn pieces_of_the_app_at_any_size() {
+    use axiokyn_gui::{Brush, Color, paint::Look, pieces::Piece, text};
+    let s = Stage::new(NoFiles).unwrap();
+    let options = WindowOptions {
+        title: "Page".into(),
+        bounds: WindowBounds::Windowed(Bounds { origin: point(px(0.), px(0.)), size: size(px(100.), px(100.)) }),
+        least: None,
+        resizable: true,
+    };
+    let black = Color::from(axiokyn_view::Hsla::from(rgb(0x000000)));
+    let red = Color::from(axiokyn_view::Hsla::from(rgb(0xff0000)));
+    let whole = [0., 0., 100., 100.];
+    let mut written = text::Written::default();
+    let style = text::Style { size: 10., ..Default::default() };
+    let (letters, wide) = text::letters("H", &style);
+    assert!(letters.len() == 1 && wide > 5.);
+    let outline = text::outline(letters[0].font, letters[0].id);
+    assert!(outline.len() > 8, "{outline:?}");
+    written.push(text::Letter { y: 30., ..letters[0] }, 10., 0., black);
+    let pieces: axiokyn_gui::pieces::Pieces = vec![
+        Piece { place: [10., 10., 10., 10.], clip: whole, alpha: 1., look: Look::Fill(Brush::Solid(red)) },
+        Piece { place: whole, clip: whole, alpha: 1., look: Look::Letters(written.into()) },
+    ]
+    .into();
+    let view = s.update(|cx| {
+        let mut view = None;
+        cx.open_window(options, |_, cx| view.insert(cx.new(|_| Page(pieces, 1.))).clone()).unwrap();
+        view.unwrap()
+    });
+    s.resize([100., 100.], 1.);
+    s.wait(Duration::from_millis(50));
+    let dark = |s: &Stage, x: std::ops::Range<u32>, y: std::ops::Range<u32>| {
+        x.flat_map(|x| y.clone().map(move |y| (x, y))).filter(|(x, y)| pixel(s, *x, *y)[0] < 128).count()
+    };
+    assert_eq!((pixel(&s, 20, 20), pixel(&s, 31, 20)), ([255, 0, 0, 255], [255; 4]));
+    let small = dark(&s, 10..30, 30..42);
+    assert!(small > 5, "{small}");
+    view.update(&mut Me(&s), |v, cx| {
+        v.1 = 2.;
+        cx.notify();
+    });
+    s.wait(Duration::from_millis(50));
+    // From its corner, twice as big: the letters are drawn again, not stretched.
+    assert_eq!((pixel(&s, 20, 20), pixel(&s, 49, 49)), ([255; 4], [255, 0, 0, 255]));
+    let large = dark(&s, 10..50, 52..72);
+    assert!(large > small * 2, "{small} {large}");
+}
+
+/// A board that the wheel moves, with a list on it and a note that covers a text.
+#[derive(Default)]
+struct Board {
+    heard: Vec<ScrollWheelEvent>,
+    outside: usize,
+    note: bool,
+}
+impl Render for Board {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows = (0..20).map(|i| div().h(px(20.)).flex_none().child(format!("Row {i}")));
+        let list = div().id("list").w(px(100.)).h(px(100.)).flex().flex_col().overflow_y_scroll().children(rows);
+        let note = div().absolute().left_0().bottom_0().size(px(60.)).bg(rgb(0xffee88)).child("Note");
+        let board = div()
+            .relative()
+            .size(px(200.))
+            .on_scroll_wheel(cx.listener(|me, e: &ScrollWheelEvent, _, cx| {
+                me.heard.push(*e);
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(list)
+            .child(div().absolute().left_0().bottom_0().child("Under"))
+            .when(self.note, |d| d.child(note));
+        let hears = cx.listener(|me, _: &ScrollWheelEvent, _, _| me.outside += 1);
+        div().size_full().bg(rgb(0xffffff)).on_scroll_wheel(hears).child(board)
+    }
+}
+
+#[test]
+fn the_wheel_is_for_what_is_nearest() {
+    let s = Stage::new(NoFiles).unwrap();
+    let options = WindowOptions {
+        title: "Board".into(),
+        bounds: WindowBounds::Windowed(Bounds { origin: point(px(0.), px(0.)), size: size(px(300.), px(300.)) }),
+        least: None,
+        resizable: true,
+    };
+    let (id, view) = s.update(|cx| {
+        let mut view = None;
+        let id = cx.open_window(options, |_, cx| view.insert(cx.new(|_| Board::default())).clone()).unwrap();
+        (id, view.unwrap())
+    });
+    s.resize([300., 300.], 1.);
+    s.wait(Duration::from_millis(50));
+    let heard = |s: &Stage| s.update(|cx| (view.read(cx).heard.clone(), view.read(cx).outside));
+    // On the board: it is told where and how far, and that it wasn't a wheel
+    // with notches.
+    s.turn_wheel([150., 150.], 1.);
+    let (board, outside) = heard(&s);
+    assert_eq!((board.len(), outside), (1, 0));
+    assert!(!board[0].notch && board[0].delta.y.0 > 0. && board[0].position == point(px(150.), px(150.)), "{board:?}");
+    // The list keeps it while it has where to go.
+    s.turn_wheel([50., 50.], -120.);
+    s.wait(Duration::from_millis(500));
+    assert_eq!((heard(&s).0.len(), s.texts(id).iter().any(|t| t.text == "Row 0")), (1, false));
+    // Out of the board, what is around.
+    s.turn_wheel([250., 250.], 1.);
+    assert_eq!((heard(&s).0.len(), heard(&s).1), (1, 1));
+    // What a note covers is not seen.
+    let seen = |s: &Stage, name: &str| s.texts(id).iter().any(|t| t.text == name);
+    assert!(seen(&s, "Under"));
+    view.update(&mut Me(&s), |v, cx| {
+        v.note = true;
+        cx.notify();
+    });
+    assert!(seen(&s, "Note") && !seen(&s, "Under"));
+}
+
+/// Two buttons, each with what it says.
+struct Tips;
+impl Render for Tips {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let button = |name: &'static str| {
+            let s = axiokyn_base::style::Style::default();
+            div().id(name).size(px(40.)).tooltip(axiokyn_view::component::controls::tooltip(name, &s))
+        };
+        div().size_full().flex().child(button("One")).child(button("Two"))
+    }
+}
+
+#[test]
+fn a_tip_goes_when_its_button_is_pressed() {
+    let s = Stage::new(NoFiles).unwrap();
+    let options = WindowOptions {
+        title: "Tips".into(),
+        bounds: WindowBounds::Windowed(Bounds { origin: point(px(0.), px(0.)), size: size(px(300.), px(200.)) }),
+        least: None,
+        resizable: true,
+    };
+    let id = s.update(|cx| cx.open_window(options, |_, cx| cx.new(|_| Tips))).unwrap();
+    s.resize([300., 200.], 1.);
+    s.draw();
+    let shown = || {
+        s.wait(Duration::from_millis(600));
+        s.draw();
+        s.texts(id).into_iter().map(|t| t.text).collect::<Vec<_>>()
+    };
+    s.move_mouse([20., 20.]);
+    assert_eq!(shown(), ["One"]);
+    s.click([20., 20.], MouseButton::Left);
+    assert!(shown().is_empty(), "it came back after the press");
+    s.move_mouse([22., 20.]);
+    assert!(shown().is_empty());
+    s.move_mouse([60., 20.]);
+    assert_eq!(shown(), ["Two"]);
+    // Pressed before it had time to come out.
+    s.move_mouse([20., 20.]);
+    s.click([20., 20.], MouseButton::Left);
+    assert!(shown().is_empty());
 }

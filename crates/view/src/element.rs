@@ -6,6 +6,7 @@ use crate::color::Hsla;
 use crate::component::input::FieldSpec;
 use crate::events::{
     ClickEvent, DragMoveEvent, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ScrollWheelEvent,
 };
 use crate::geometry::{Bounds, Edges, Percentage, Pixels, Point, Size, px};
 use crate::layout::Flow;
@@ -89,6 +90,7 @@ pub struct Act {
     pub(crate) up: Vec<(MouseButton, Handler<MouseUpEvent>)>,
     pub(crate) up_out: Vec<(MouseButton, Handler<MouseUpEvent>)>,
     pub(crate) moved: Vec<Handler<MouseMoveEvent>>,
+    pub(crate) wheel: Vec<Handler<ScrollWheelEvent>>,
     pub(crate) dragged: Vec<Handler<DragMoveEvent>>,
     pub(crate) hovered: Vec<Handler<bool>>,
     pub(crate) key_down: Vec<Handler<KeyDownEvent>>,
@@ -442,6 +444,12 @@ pub trait InteractiveElement: Sized {
     }
     fn on_mouse_move(mut self, f: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static) -> Self {
         self.node().act().moved.push(Rc::new(f));
+        self
+    }
+    /// The wheel or the touchpad, when nothing in it scrolls with that. Who uses
+    /// it says so with `cx.stop_propagation()`: what is around does not get it.
+    fn on_scroll_wheel(mut self, f: impl Fn(&ScrollWheelEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.node().act().wheel.push(Rc::new(f));
         self
     }
     /// The mouse goes with the button that was pressed here, wherever it is.

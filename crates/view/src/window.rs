@@ -7,7 +7,7 @@ use crate::design::{self, ViewWindow};
 use crate::element::{Act, AnyView, ElementId, ExternalPaths, Path};
 use crate::events::{
     ClickEvent, DispatchPhase, DragMoveEvent, FocusHandle, FocusId, KeyDownEvent, Keystroke, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, actions,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ScrollWheelEvent, actions,
 };
 use crate::frame::{Front, Spot, Wheel};
 use crate::geometry::{Bounds, Pixels, Point, Size, point, px, size};
@@ -42,6 +42,8 @@ pub(crate) struct Tip {
     path: Path,
     pub at: [f32; 2],
     pub shown: Option<AnyView>,
+    /// Something was pressed: it says no more until the mouse leaves.
+    hushed: bool,
 }
 
 struct Kept {
@@ -394,11 +396,17 @@ impl Window {
         let shape = match shape {
             CursorStyle::Arrow => 0,
             CursorStyle::PointingHand => 3,
+            CursorStyle::Crosshair => 6,
             CursorStyle::IBeam => 7,
-            CursorStyle::ResizeLeftRight => 15,
-            CursorStyle::ResizeUpDown => 16,
-            CursorStyle::ResizeUpRightDownLeft => 17,
-            CursorStyle::ResizeUpLeftDownRight => 18,
+            CursorStyle::OperationNotAllowed => 12,
+            CursorStyle::OpenHand => 13,
+            CursorStyle::ClosedHand => 14,
+            CursorStyle::ResizeColumn => 15,
+            CursorStyle::ResizeRow => 16,
+            CursorStyle::ResizeLeftRight => 25,
+            CursorStyle::ResizeUpDown => 26,
+            CursorStyle::ResizeUpRightDownLeft => 27,
+            CursorStyle::ResizeUpLeftDownRight => 28,
         };
         if self.mouse.is_some() && self.cursor != Some(shape) {
             self.cursor = Some(shape);
@@ -512,7 +520,6 @@ impl Window {
 
     fn watch_tip(&mut self, cx: &mut App) {
         let top = self.heard().into_iter().find(|(_, act, _)| act.tooltip.is_some()).map(|(path, ..)| path);
-        let top = top.filter(|_| self.held.is_none());
         if self.tip.as_ref().map(|t| t.path) == top {
             return;
         }
@@ -520,7 +527,11 @@ impl Window {
             self.dirty();
         }
         let Some(path) = top else { return };
-        self.tip = Some(Tip { path, at: self.mouse.unwrap_or_default(), shown: None });
+        let hushed = self.held.is_some();
+        self.tip = Some(Tip { path, at: self.mouse.unwrap_or_default(), shown: None, hushed });
+        if hushed {
+            return;
+        }
         let (id, app) = (self.id, cx.me.clone());
         gui::Timer::once(TIP, move || {
             let Some(app) = app.upgrade() else { return };
@@ -529,7 +540,7 @@ impl Window {
         });
     }
     fn show_tip(&mut self, path: Path, cx: &mut App) {
-        if self.tip.as_ref().is_none_or(|t| t.path != path || t.shown.is_some()) || self.held.is_some() {
+        if self.tip.as_ref().is_none_or(|t| t.path != path || t.shown.is_some() || t.hushed) {
             return;
         }
         let make = self.heard().into_iter().find(|h| h.0 == path).and_then(|h| h.1.tooltip.clone());
@@ -541,10 +552,11 @@ impl Window {
         }
     }
     fn hide_tip(&mut self) {
-        if let Some(t) = &mut self.tip
-            && t.shown.take().is_some()
-        {
-            self.dirty();
+        if let Some(t) = &mut self.tip {
+            t.hushed = true;
+            if t.shown.take().is_some() {
+                self.dirty();
+            }
         }
     }
 
@@ -715,6 +727,13 @@ impl Window {
             return false;
         }
         let now = gui::timer::clock();
+        let [x, y] = e.by.map(|v| px(v / self.zoom * step));
+        let whole = ScrollWheelEvent {
+            position: self.at(),
+            delta: crate::geometry::point(x, y),
+            notch: turn == Turn::Notch,
+            modifiers: self.modifiers,
+        };
         for i in self.hot.clone() {
             let took = match self.spots.get(i).and_then(|s| s.wheel.as_ref()) {
                 Some(Wheel::Box(handle, axes)) => {
@@ -752,6 +771,12 @@ impl Window {
             };
             if took {
                 self.dirty();
+                break;
+            }
+            if let Some(act) = self.spots.get(i).map(|s| s.act.clone()) {
+                act.wheel.iter().for_each(|f| f(&whole, self, cx));
+            }
+            if cx.stopped {
                 break;
             }
         }
@@ -943,6 +968,19 @@ impl Window {
         self.painter.path(&p, &with.into());
     }
 
+    /// Pieces the app laid out by itself, for the engine, from the corner of
+    /// `bounds` and `zoom` times as large. They are painted at the scale of the
+    /// screen, and nothing of them is seen out of `bounds`.
+    pub fn paint_pieces(&mut self, bounds: Bounds<Pixels>, zoom: f32, pieces: gui::pieces::Pieces) {
+        self.painter.pieces(bounds.sides(), zoom, false, pieces);
+    }
+    /// The same while `zoom` changes at every frame: its letters and its large
+    /// drawings are painted less often, with less care. When it gets to its
+    /// size, [`Window::paint_pieces`] paints them well.
+    pub fn paint_moving_pieces(&mut self, bounds: Bounds<Pixels>, zoom: f32, pieces: gui::pieces::Pieces) {
+        self.painter.pieces(bounds.sides(), zoom, true, pieces);
+    }
+
     // ------------------------------------------------------------ the window
 
     /// In the units of the app.
@@ -1038,6 +1076,12 @@ impl Window {
     pub fn show_window_menu(&mut self, at: Point<Pixels>) {
         let (ui, z) = (self.ui.another(), self.zoom);
         self.later(move || kit::window_drag::show_menu(&ui, at.x.0 * z, at.y.0 * z));
+    }
+    /// The desktop puts its bar with its buttons around it, instead of the app
+    /// its own. Said where it is made, before it is shown.
+    pub fn set_framed(&mut self, on: bool) {
+        use gui::host::DesktopWindow as _;
+        self.ui.window().set_framed(on);
     }
     pub fn set_window_title(&mut self, name: &str) {
         self.ui.set_name(name.into());

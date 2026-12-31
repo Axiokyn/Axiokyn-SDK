@@ -243,43 +243,91 @@ fn bell_until(x: f32) -> f32 {
     0.5 + 0.5 * (s - s / (r * r))
 }
 
+/// How much of a pixel at (`x`, `y`) from the centre of a box the blur of that
+/// box covers.
+fn blurred(x: f32, y: f32, half: [f32; 2], radii: [f32; 4], blur: f32) -> f32 {
+    let row = |x: f32, y: f32, r: f32| {
+        let d = (half[1] - r - y.abs()).min(0.0);
+        let edge = half[0] - r + (r * r - d * d).max(0.0).sqrt();
+        let at = |x: f32| bell_until(x * std::f32::consts::FRAC_1_SQRT_2 / blur);
+        at(x + edge) - at(x - edge)
+    };
+    let r = radius_at(x, y, radii);
+    let (low, high) = (y - half[1], y + half[1]);
+    let (from, to) = ((-REACH * blur).clamp(low, high), (REACH * blur).clamp(low, high));
+    let step = (to - from) / 4.0;
+    let part = |k: i32| {
+        let at = from + step * (k as f32 + 0.5);
+        let bell = (-(at * at) / (2.0 * blur * blur)).exp() / ((2.0 * std::f32::consts::PI).sqrt() * blur);
+        row(x, y - at, r) * bell * step
+    };
+    (0..4).map(part).sum()
+}
+
+/// Past this from an edge, in parts of the blur, nothing is seen to change.
+const STILL: f32 = 4.0;
+
+/// Where the blur of a box doesn't change from one column to the next, and from
+/// one row to the next: far enough from its sides and its corners.
+fn still(half: [f32; 2], radii: [f32; 4], blur: f32) -> [f32; 2] {
+    let corner = radii.into_iter().fold(0.0, f32::max);
+    half.map(|v| v - corner - STILL * blur)
+}
+
+/// A white picture of `whole` pixels, as opaque as `f` says of each place from
+/// its centre. It is so soft that fewer pixels are enough; and it is asked only
+/// once for the columns, and for the rows, nearer than `still` to `middle`: a
+/// large shadow has the same all along its sides.
+fn soft(whole: [f32; 2], blur: f32, middle: [f32; 2], still: [f32; 2], f: impl Fn(f32, f32) -> f32) -> gui::Image {
+    let by = (blur / 3.0).floor().clamp(1.0, 16.0);
+    let size = whole.map(|v| (v / by).ceil().max(1.0) as u32);
+    // Each place, and the first one that has the same.
+    let [xs, ys] = [0, 1].map(|k| {
+        let at = |i: u32| (i as f32 + 0.5) * whole[k] / size[k] as f32 - whole[k] / 2.0;
+        let mut first = None;
+        let each = (0..size[k]).map(|i| {
+            let same = (at(i) - middle[k]).abs() < still[k];
+            (at(i), if same { *first.get_or_insert(i as usize) } else { i as usize })
+        });
+        each.collect::<Vec<_>>()
+    });
+    let mut out = Pixels::new(size[0], size[1]);
+    let (w, all) = (xs.len(), out.pixels_mut());
+    for (j, &(y, row)) in ys.iter().enumerate() {
+        if row != j {
+            all.copy_within(row * w..(row + 1) * w, j * w);
+            continue;
+        }
+        for (i, &(x, column)) in xs.iter().enumerate() {
+            all[j * w + i] = match column == i {
+                true => gui::PixelRgba::new(255, 255, 255, (f(x, y) * 255.0).round().clamp(0.0, 255.0) as u8),
+                false => all[j * w + column],
+            };
+        }
+    }
+    gui::Image::from_pixels(out)
+}
+
 /// The shadow of a box of `size`, blurred by `blur`, all in pixels: a picture
 /// that has to be painted `reach` further on every side, in any colour.
-pub(crate) fn shadow(size: [f32; 2], radii: [f32; 4], blur: f32) -> (gui::Image, f32) {
+pub fn shadow(size: [f32; 2], radii: [f32; 4], blur: f32) -> (gui::Image, f32) {
     let reach = (blur * REACH).ceil();
     let whole = size.map(|v| (v + 2.0 * reach).round().max(1.0));
     let key = Key::Shadow(whole.map(|v| v as u32), radii.map(f32::to_bits), blur.to_bits());
-    // It is so soft that fewer pixels are enough.
-    let by = (blur / 3.0).floor().clamp(1.0, 16.0);
-    let image = kept(key, || {
-        let [w, h] = whole.map(|v| (v / by).ceil().max(1.0) as u32);
-        let half = size.map(|v| v / 2.0);
-        let mut out = Pixels::new(w, h);
-        let row = |x: f32, y: f32, r: f32| {
-            let d = (half[1] - r - y.abs()).min(0.0);
-            let edge = half[0] - r + (r * r - d * d).max(0.0).sqrt();
-            let at = |x: f32| bell_until(x * std::f32::consts::FRAC_1_SQRT_2 / blur);
-            at(x + edge) - at(x - edge)
-        };
-        for (i, p) in out.pixels_mut().iter_mut().enumerate() {
-            let x = ((i as u32 % w) as f32 + 0.5) * whole[0] / w as f32 - whole[0] / 2.0;
-            let y = ((i as u32 / w) as f32 + 0.5) * whole[1] / h as f32 - whole[1] / 2.0;
-            let r = radius_at(x, y, radii);
-            let (low, high) = (y - half[1], y + half[1]);
-            let (from, to) = ((-REACH * blur).clamp(low, high), (REACH * blur).clamp(low, high));
-            let step = (to - from) / 4.0;
-            let alpha: f32 = (0..4)
-                .map(|k| {
-                    let at = from + step * (k as f32 + 0.5);
-                    let bell = (-(at * at) / (2.0 * blur * blur)).exp() / ((2.0 * std::f32::consts::PI).sqrt() * blur);
-                    row(x, y - at, r) * bell * step
-                })
-                .sum();
-            *p = gui::PixelRgba::new(255, 255, 255, (alpha * 255.0).round().clamp(0.0, 255.0) as u8);
-        }
-        gui::Image::from_pixels(out)
-    });
-    (image, reach)
+    let half = size.map(|v| v / 2.0);
+    let make = || soft(whole, blur, [0.0; 2], still(half, radii, blur), |x, y| blurred(x, y, half, radii, blur));
+    (kept(key, make), reach)
+}
+
+/// The shadow that falls inside a box of `size` from its border: all but a hole
+/// in it, `[x, y, w, h]` from its corner. A picture as big as the box.
+pub fn inner_shadow(size: [f32; 2], [x, y, w, h]: [f32; 4], radii: [f32; 4], blur: f32) -> gui::Image {
+    let (away, half) = ([x + (w - size[0]) / 2.0, y + (h - size[1]) / 2.0], [w / 2.0, h / 2.0]);
+    let (whole, some) = (size.map(|v| v.max(1.0)), w > 0.0 && h > 0.0);
+    soft(whole, blur, away, still(half, radii, blur), |x, y| match some {
+        true => 1.0 - blurred(x - away[0], y - away[1], half, radii, blur),
+        false => 1.0,
+    })
 }
 
 #[cfg(test)]
@@ -298,6 +346,32 @@ mod tests {
         // Half of it at the border.
         let border = at((reach / (100.0 + 2.0 * reach) * w as f32) as usize, h / 2);
         assert!((90..165).contains(&border), "{border}");
+    }
+
+    /// What is not asked for is as if it had been.
+    #[test]
+    fn a_large_shadow_is_the_same_all_along() {
+        for (size, radii, blur) in [
+            ([400.0, 300.0], [12.0; 4], 6.0),
+            ([401.0, 90.0], [0.0, 30.0, 8.0, 44.0], 9.9),
+            ([64.0, 500.0], [6.0; 4], 3.0),
+        ] {
+            let half = size.map(|v: f32| v / 2.0);
+            let f = |x: f32, y: f32| blurred(x - 3.0, y + 2.0, half, radii, blur);
+            let make = |still| soft([size[0] + 60.0, size[1] + 60.0], blur, [3.0, -2.0], still, f);
+            let [quick, all] =
+                [make(still(half, radii, blur)), make([0.0; 2])].map(|i| i.pixels([1, 1], 0.0).unwrap().0);
+            let far = quick.as_slice().iter().zip(all.as_slice()).map(|(a, b)| a.a.abs_diff(b.a)).max();
+            assert_eq!(far, Some(0), "{size:?} {blur}");
+        }
+    }
+
+    #[test]
+    fn a_shadow_inside_is_at_the_border() {
+        let image = inner_shadow([60.0, 40.0], [0.0, 4.0, 60.0, 40.0], [6.0; 4], 3.0);
+        let (p, _) = image.pixels([60, 40], 0.0).unwrap();
+        let at = |x: usize, y: usize| p.as_slice()[y * p.width() as usize + x].a;
+        assert!(at(30, 0) > 220 && at(30, 20) < 3 && at(30, 39) < 40, "{} {} {}", at(30, 0), at(30, 20), at(30, 39));
     }
 
     #[test]

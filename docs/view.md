@@ -75,9 +75,23 @@ own.
 - **Lists:** `uniform_list` for rows that are all as tall, `list` for the ones
   that are not. Both only make the rows in sight. With more than some hundred
   rows, always one of them.
+- **The wheel** moves what scrolls. What moves in another way (a board, a map)
+  hears it with `on_scroll_wheel`, which says if it was a step of a wheel or the
+  fingers on a touchpad, and takes it with `cx.stop_propagation()`.
 - **Fields** (`component::input`) are the engine's: input methods, the
   clipboard, undo, and `masked` for a secret, which is not copied nor told to
   a screen reader.
+- **What the app lays out by itself** (a page, a map, a long document that
+  zooms) does not have to be made of elements: in a `canvas()`,
+  `window.paint_pieces(bounds, zoom, pieces)` paints pieces of the engine
+  (`axiokyn_gui::pieces::Piece`) made once and kept. Moving them or making them
+  bigger is only another `bounds` or `zoom`: nothing is laid out again, and the
+  letters are drawn at the size they are seen (`paint_moving_pieces`, while the
+  zoom is on its way, takes less care and less time: its large drawings are the
+  ones there were, stretched, and `Image::behind` gives what it takes to paint
+  them again on another thread). Its texts are
+  `axiokyn_gui::text::letters`, which says where each letter goes, and
+  `Written`, which paints them where the app put them.
 
 ## The pieces every app has
 
@@ -147,7 +161,8 @@ frame, so:
 ## Trying it
 
 `stage::Stage` is the app without a screen, where time only passes when it is
-told to: it clicks, writes, drops files, says which texts are seen and where,
+told to: it clicks, writes, drops files, says which texts are seen (not the ones
+under something) and where,
 and gives the picture. The end of the example uses it; `crates/view/tests/screen.rs` has more.
 
 ```rust
