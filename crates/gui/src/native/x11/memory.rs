@@ -48,14 +48,14 @@ impl Buffer {
         fine.then(|| Pixels::Shared(s, told))
     }
 
-    /// The same memory with another size, if there is enough and not much
-    /// more.
+    /// The same memory with another size, if it is what one of that size takes:
+    /// a window that stops being the whole screen gives the memory of it back.
     fn resize(&mut self, size: [u32; 2]) -> bool {
         if self.size == size {
             return true;
         }
         let needs = size[0] as usize * size[1] as usize;
-        if needs > self.room || needs * 4 < self.room {
+        if needs.next_power_of_two() != self.room {
             return false;
         }
         /// The pixels are given from the first one, a word each.

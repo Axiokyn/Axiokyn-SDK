@@ -34,8 +34,9 @@ impl Buffer {
             return true;
         }
         let Ok(needs) = bytes(size) else { return false };
-        // Neither much more than it needs.
-        if needs > self.shared.size() || needs * 4 < self.shared.size() {
+        // Neither more than one of that size takes: a window that stops being the whole screen gives
+        // the memory of it back.
+        if needs != self.shared.size() {
             return false;
         }
         self.it.destroy();
@@ -95,11 +96,12 @@ impl Memory {
             }
         };
         self.buffers.swap(0, i);
-        // Two are enough; a third one only comes when the desktop is slow.
-        let mut left = 3;
+        // Two are enough; a third one only comes when the desktop is slow. Nor do those of when the
+        // window was another size stay: with one that is free every time, they would never be used.
+        let (mut left, room) = (3, self.buffers[0].shared.size());
         self.buffers.retain(|b| {
             left -= i32::from(!b.busy.get());
-            b.busy.get() || left > 0
+            b.busy.get() || left > 0 && b.shared.size() == room
         });
         let b = &mut self.buffers[0];
         Ok((b.shared.pixels(size[0] as usize * size[1] as usize), b.age))
