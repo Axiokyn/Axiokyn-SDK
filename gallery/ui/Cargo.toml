@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 # A crate of its own so that a change to the app's Rust code does not read the
 # whole design again.

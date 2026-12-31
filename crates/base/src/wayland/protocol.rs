@@ -9,6 +9,7 @@
 // viewporter.xml: Copyright © 2013-2016 Collabora, Ltd.
 // fractional-scale-v1.xml: Copyright © 2022 Kenny Levinsen
 // cursor-shape-v1.xml: Copyright 2018 The Chromium Authors; Copyright 2023 Simon Ser
+// color-management-v1.xml: Copyright 2019 Sebastian Wick; Copyright 2019 Erwin Burema; Copyright 2020 AMD; Copyright 2020-2024 Collabora, Ltd.; Copyright 2024 Xaver Hugl; Copyright 2022-2025 Red Hat, Inc.
 // ext-background-effect-v1.xml: Copyright (C) 2015 Martin Gräßlin; Copyright (C) 2015 Marco Martin; Copyright (C) 2020 Vlad Zahorodnii; Copyright (C) 2024 Xaver Hugl
 // xdg-activation-v1.xml: Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>; Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
 // xdg-decoration-unstable-v1.xml: Copyright © 2018 Simon Ser
@@ -1527,6 +1528,111 @@ impl WpCursorShapeDeviceV1 {
     }
     pub fn set_shape(self, serial: u32, shape: u32) {
         self.0.say(1, &mut [positive(serial), positive(shape)]);
+    }
+}
+// ---- wp_color_manager_v1
+static WP_COLOR_MANAGER_V1_REQUESTS: [Message; 9] = [
+    Message { name: c"destroy".as_ptr(), signature: c"".as_ptr(), types: NONE.0.as_ptr() },
+    Message {
+        name: c"get_output".as_ptr(),
+        signature: c"no".as_ptr(),
+        types: const { &[null(), &raw const WL_OUTPUT] as &[*const Interface] }.as_ptr(),
+    },
+    Message {
+        name: c"get_surface".as_ptr(),
+        signature: c"no".as_ptr(),
+        types: const { &[null(), &raw const WL_SURFACE] as &[*const Interface] }.as_ptr(),
+    },
+    Message {
+        name: c"get_surface_feedback".as_ptr(),
+        signature: c"no".as_ptr(),
+        types: const { &[null(), &raw const WL_SURFACE] as &[*const Interface] }.as_ptr(),
+    },
+    Message { name: c"create_icc_creator".as_ptr(), signature: c"n".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"create_parametric_creator".as_ptr(), signature: c"n".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"create_windows_scrgb".as_ptr(), signature: c"n".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"get_image_description".as_ptr(), signature: c"2no".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"create_windows_bt2100".as_ptr(), signature: c"3n".as_ptr(), types: NONE.0.as_ptr() },
+];
+static WP_COLOR_MANAGER_V1_EVENTS: [Message; 5] = [
+    Message { name: c"supported_intent".as_ptr(), signature: c"u".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"supported_feature".as_ptr(), signature: c"u".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"supported_tf_named".as_ptr(), signature: c"u".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"supported_primaries_named".as_ptr(), signature: c"u".as_ptr(), types: NONE.0.as_ptr() },
+    Message { name: c"done".as_ptr(), signature: c"".as_ptr(), types: NONE.0.as_ptr() },
+];
+pub static WP_COLOR_MANAGER_V1: Interface = Interface {
+    name: c"wp_color_manager_v1".as_ptr(),
+    version: 3,
+    method_count: 9,
+    methods: &raw const WP_COLOR_MANAGER_V1_REQUESTS as *const Message,
+    event_count: 5,
+    events: &raw const WP_COLOR_MANAGER_V1_EVENTS as *const Message,
+};
+says!(WpColorManagerV1, WP_COLOR_MANAGER_V1, 2, WpColorManagerV1Event);
+impl WpColorManagerV1 {
+    pub const RENDER_INTENT_PERCEPTUAL: u32 = 0;
+    pub const RENDER_INTENT_RELATIVE: u32 = 1;
+    pub const RENDER_INTENT_SATURATION: u32 = 2;
+    pub const RENDER_INTENT_ABSOLUTE: u32 = 3;
+    pub const RENDER_INTENT_RELATIVE_BPC: u32 = 4;
+    pub const RENDER_INTENT_ABSOLUTE_NO_ADAPTATION: u32 = 5;
+    pub const FEATURE_ICC_V2_V4: u32 = 0;
+    pub const FEATURE_PARAMETRIC: u32 = 1;
+    pub const FEATURE_SET_PRIMARIES: u32 = 2;
+    pub const FEATURE_SET_TF_POWER: u32 = 3;
+    pub const FEATURE_SET_LUMINANCES: u32 = 4;
+    pub const FEATURE_SET_MASTERING_DISPLAY_PRIMARIES: u32 = 5;
+    pub const FEATURE_EXTENDED_TARGET_VOLUME: u32 = 6;
+    pub const FEATURE_WINDOWS_SCRGB: u32 = 7;
+    pub const FEATURE_WINDOWS_BT2100: u32 = 8;
+    pub const PRIMARIES_SRGB: u32 = 1;
+    pub const PRIMARIES_PAL_M: u32 = 2;
+    pub const PRIMARIES_PAL: u32 = 3;
+    pub const PRIMARIES_NTSC: u32 = 4;
+    pub const PRIMARIES_GENERIC_FILM: u32 = 5;
+    pub const PRIMARIES_BT2020: u32 = 6;
+    pub const PRIMARIES_CIE1931_XYZ: u32 = 7;
+    pub const PRIMARIES_DCI_P3: u32 = 8;
+    pub const PRIMARIES_DISPLAY_P3: u32 = 9;
+    pub const PRIMARIES_ADOBE_RGB: u32 = 10;
+    pub const TRANSFER_FUNCTION_BT1886: u32 = 1;
+    pub const TRANSFER_FUNCTION_GAMMA22: u32 = 2;
+    pub const TRANSFER_FUNCTION_GAMMA28: u32 = 3;
+    pub const TRANSFER_FUNCTION_ST240: u32 = 4;
+    pub const TRANSFER_FUNCTION_EXT_LINEAR: u32 = 5;
+    pub const TRANSFER_FUNCTION_LOG_100: u32 = 6;
+    pub const TRANSFER_FUNCTION_LOG_316: u32 = 7;
+    pub const TRANSFER_FUNCTION_XVYCC: u32 = 8;
+    pub const TRANSFER_FUNCTION_SRGB: u32 = 9;
+    pub const TRANSFER_FUNCTION_EXT_SRGB: u32 = 10;
+    pub const TRANSFER_FUNCTION_ST2084_PQ: u32 = 11;
+    pub const TRANSFER_FUNCTION_ST428: u32 = 12;
+    pub const TRANSFER_FUNCTION_HLG: u32 = 13;
+    pub const TRANSFER_FUNCTION_COMPOUND_POWER_2_4: u32 = 14;
+    pub fn destroy(self) {
+        self.0.say(0, &mut []);
+        self.0.end();
+    }
+}
+#[derive(Debug)]
+pub enum WpColorManagerV1Event {
+    SupportedIntent { render_intent: u32 },
+    SupportedFeature { feature: u32 },
+    SupportedTfNamed { tf: u32 },
+    SupportedPrimariesNamed { primaries: u32 },
+    Done,
+}
+impl WpColorManagerV1Event {
+    fn read(n: u32, a: &Arguments) -> Option<Self> {
+        Some(match n {
+            0 => Self::SupportedIntent { render_intent: a.positive(0) },
+            1 => Self::SupportedFeature { feature: a.positive(0) },
+            2 => Self::SupportedTfNamed { tf: a.positive(0) },
+            3 => Self::SupportedPrimariesNamed { primaries: a.positive(0) },
+            4 => Self::Done,
+            _ => return None,
+        })
     }
 }
 // ---- ext_background_effect_manager_v1

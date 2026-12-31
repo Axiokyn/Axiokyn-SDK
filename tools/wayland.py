@@ -32,6 +32,7 @@ FILES = [
      {"wp_fractional_scale_manager_v1": 1, "wp_fractional_scale_v1": 1}),
     (MORE / "staging/cursor-shape/cursor-shape-v1.xml",
      {"wp_cursor_shape_manager_v1": 1, "wp_cursor_shape_device_v1": 1}),
+    (MORE / "staging/color-management/color-management-v1.xml", {"wp_color_manager_v1": 2}),
     (MORE / "staging/ext-background-effect/ext-background-effect-v1.xml",
      {"ext_background_effect_manager_v1": 1, "ext_background_effect_surface_v1": 1}),
     (MORE / "staging/xdg-activation/xdg-activation-v1.xml", {"xdg_activation_v1": 1, "xdg_activation_token_v1": 1}),

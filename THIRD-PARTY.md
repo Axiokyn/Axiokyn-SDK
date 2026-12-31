@@ -151,6 +151,18 @@ fractional-scale-v1.xml:
 cursor-shape-v1.xml:
     Copyright 2018 The Chromium Authors
     Copyright 2023 Simon Ser
+color-management-v1.xml:
+    Copyright 2019 Sebastian Wick
+    Copyright 2019 Erwin Burema
+    Copyright 2020 AMD
+    Copyright 2020-2024 Collabora, Ltd.
+    Copyright 2024 Xaver Hugl
+    Copyright 2022-2025 Red Hat, Inc.
+ext-background-effect-v1.xml:
+    Copyright (C) 2015 Martin Gräßlin
+    Copyright (C) 2015 Marco Martin
+    Copyright (C) 2020 Vlad Zahorodnii
+    Copyright (C) 2024 Xaver Hugl
 xdg-activation-v1.xml:
     Copyright © 2020 Aleix Pol Gonzalez
     Copyright © 2020 Carlos Garnacho
