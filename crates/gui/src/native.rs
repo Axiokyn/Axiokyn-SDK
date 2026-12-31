@@ -267,6 +267,8 @@ pub enum Event {
     /// Files are dragged over it (none if it is not known which), they left,
     /// or they were dropped.
     FilesOver(Vec<PathBuf>),
+    /// Where those files are, in pixels: the mouse is not told of meanwhile.
+    FilesAt([f64; 2]),
     FilesLeft,
     FilesDropped(Vec<PathBuf>),
     /// The ones of [`Window::drag_files`] were let go of; whether someone

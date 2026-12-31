@@ -412,7 +412,7 @@ impl Inside {
                 let o = self.coming.take().filter(|o| Some(o.it) == id);
                 self.copied.replace(o);
             }
-            E::Enter { serial, surface, id, .. } => {
+            E::Enter { serial, surface, x, y, id } => {
                 let Some(offer) = self.coming.take().filter(|o| Some(o.it) == id) else { return };
                 let window = d.window_of(surface).filter(|_| offer.has(FILES));
                 let Some(w) = window else { return offer.it.accept(serial, None) };
@@ -424,6 +424,7 @@ impl Inside {
                 // Now, so that it can be said what will be done with them.
                 let from = offer.read(&d, FILES);
                 d.events.push(w.id, Event::FilesOver(Vec::new()));
+                d.events.push(w.id, Event::FilesAt([x, y].map(|v| v * w.scale())));
                 self.drag.replace(Some(Drag {
                     window: Rc::downgrade(&w),
                     offer,
@@ -432,6 +433,11 @@ impl Inside {
                     files: Vec::new(),
                     dropped: false,
                 }));
+            }
+            E::Motion { x, y, .. } => {
+                if let Some(w) = self.drag.borrow().as_ref().and_then(|g| g.window.upgrade()) {
+                    d.events.push(w.id, Event::FilesAt([x, y].map(|v| v * w.scale())));
+                }
             }
             E::Leave => {
                 // After it was dropped it also leaves.

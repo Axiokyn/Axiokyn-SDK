@@ -440,6 +440,11 @@ impl Data {
                 }
                 g.good
             });
+            // Where it is, of the whole screen, in one number.
+            let at = [e.data[2] >> 16, e.data[2]].map(|v| f64::from(v as i16));
+            if let Some(from) = w.position().filter(|_| good) {
+                d.events.push(w.id, Event::FilesAt([0, 1].map(|i| at[i] - f64::from(from[i]))));
+            }
             const ALWAYS_TELL: c_long = 2;
             let action = if good { n.dnd_copy as c_long } else { 0 };
             link.tell(from, from, n.dnd_status, [w.x as c_long, c_long::from(good) | ALWAYS_TELL, 0, 0, action]);

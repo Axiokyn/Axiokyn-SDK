@@ -884,7 +884,7 @@ impl Place {
                 self.not_before.set(Some(Instant::now() + Duration::from_millis(500)));
             }
             // Only for the app.
-            Told::FilesOver(_) | Told::FilesLeft | Told::FilesDropped(_) | Told::FilesTaken(_) => {}
+            Told::FilesOver(_) | Told::FilesAt(_) | Told::FilesLeft | Told::FilesDropped(_) | Told::FilesTaken(_) => {}
         }
     }
 

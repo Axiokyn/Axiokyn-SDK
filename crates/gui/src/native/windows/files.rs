@@ -104,6 +104,12 @@ impl Target {
         }
         FINE
     }
+    /// Where they are; `at` is of the whole screen.
+    fn told_at(&self, at: Point) {
+        if let Some(from) = self.window.upgrade().filter(|_| self.good.get()).and_then(|w| super::corner(w.window())) {
+            self.tell(Event::FilesAt([at.x - from[0], at.y - from[1]].map(f64::from)));
+        }
+    }
     fn tell(&self, e: Event) {
         self.window.upgrade().iter().for_each(|w| w.tell(e.clone()));
     }
@@ -111,19 +117,24 @@ impl Target {
 
 /// SAFETY of the four: the system calls them with one of ours and with what
 /// Microsoft wrote.
-unsafe extern "system" fn enter(this: P, data: P, _keys: u32, _at: Point, effect: *mut u32) -> Answer {
+unsafe extern "system" fn enter(this: P, data: P, _keys: u32, at: Point, effect: *mut u32) -> Answer {
     unsafe {
         let me = &Object::<Target, 1>::of::<0>(this).it;
         let files = files(data);
         me.good.set(!files.is_empty());
         if me.good.get() {
             me.tell(Event::FilesOver(files));
+            me.told_at(at);
         }
         me.answer(effect)
     }
 }
-unsafe extern "system" fn over(this: P, _keys: u32, _at: Point, effect: *mut u32) -> Answer {
-    unsafe { Object::<Target, 1>::of::<0>(this).it.answer(effect) }
+unsafe extern "system" fn over(this: P, _keys: u32, at: Point, effect: *mut u32) -> Answer {
+    unsafe {
+        let me = &Object::<Target, 1>::of::<0>(this).it;
+        me.told_at(at);
+        me.answer(effect)
+    }
 }
 unsafe extern "system" fn leave(this: P) -> Answer {
     let me = unsafe { &Object::<Target, 1>::of::<0>(this).it };
