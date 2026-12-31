@@ -24,6 +24,7 @@ use super::Font;
 use crate::unicode::{Script, general, kind};
 use buffer::{BASE, Buffer, GOES_ON, HIDDEN, JOINER, Letter, MARK, NON_JOINER, Place, SILENT};
 use layout::Layout;
+pub use plan::without;
 use plan::{Plan, Wants};
 
 /// Some letters of the same alphabet that go the same way.
@@ -537,6 +538,8 @@ mod tests {
         assert_eq!(ids(INTER, "Të 11", &[]), [(299, 1247), (456, 1210), (1224, 516), (935, 865), (935, 865)]);
         let figures = [(299, 1247), (456, 1210), (1006, 550), (949, 1326), (949, 1326)];
         assert_eq!(ids(INTER, "Të 11", &[*b"tnum"]), figures);
+        assert_eq!(ids(RUBIK, "fi", &[]).len(), 1);
+        assert_eq!(ids(RUBIK, "fi", &[super::without(*b"liga")]).len(), 2);
         // It has another drawing for the heavy ones.
         assert_eq!(ids(RUBIK, "€ 1", &[]), [(291, 774), (186, 221), (130, 479)]);
     }

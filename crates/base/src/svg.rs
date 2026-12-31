@@ -186,6 +186,8 @@ struct Reader<'a> {
     size: [f32; 2],
     seen: Cell<u32>,
     layers: Cell<u32>,
+    /// If the pictures in it are read.
+    pictures: bool,
 }
 
 impl Drawing {
@@ -194,9 +196,19 @@ impl Drawing {
         Self::read_styled(file, "")
     }
 
+    /// The same, without the pictures there are in it. For what comes from
+    /// others: it can have many, each one enormous.
+    pub fn read_drawn(file: &[u8]) -> Option<Self> {
+        Self::read_with(file, "", false)
+    }
+
     /// The same, with a style sheet more over the ones it has: the icons of a
     /// theme take their colours from one of the desktop.
     pub fn read_styled(file: &[u8], sheet: &str) -> Option<Self> {
+        Self::read_with(file, sheet, true)
+    }
+
+    fn read_with(file: &[u8], sheet: &str, pictures: bool) -> Option<Self> {
         let own;
         let file = if file.starts_with(&[0x1f, 0x8b]) {
             own = crate::deflate::unzip(file, LONG)?;
@@ -236,7 +248,8 @@ impl Drawing {
             }
             e.children.iter().for_each(|c| named(c, names));
         }
-        let mut reader = Reader { names: HashMap::new(), size: [w, h], seen: Cell::new(0), layers: Cell::new(0) };
+        let mut reader =
+            Reader { names: HashMap::new(), size: [w, h], seen: Cell::new(0), layers: Cell::new(0), pictures };
         named(&root, &mut reader.names);
         let look = Look::default().of(&root, reader.across());
         let mut parts = Vec::new();
@@ -337,7 +350,7 @@ impl<'a> Reader<'a> {
                 }
             }
             _ if look.hidden => {}
-            "image" => own.extend(self.picture(e, &place)),
+            "image" if self.pictures => own.extend(self.picture(e, &place)),
             _ => {
                 let Some(steps) = self.shape(e) else { return };
                 let steps: Rc<[Step]> = steps.into();

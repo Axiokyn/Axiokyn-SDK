@@ -160,7 +160,12 @@ impl Plan {
         let kind = Kind::of(&script, any[0]);
         let mut w = Wants { tables, wanted: Vec::new(), then: Default::default() };
         ask(&mut w, kind, script, rtl, loose);
-        asked.iter().for_each(|tag| w.on(tag, 0));
+        for tag in asked {
+            match tag[0] & OFF {
+                0 => w.on(tag, 0),
+                _ => w.off(&without(*tag)),
+            }
+        }
         w.then.iter_mut().for_each(|t| t.push(None));
         let mut p = Self {
             kind,
@@ -284,6 +289,15 @@ impl Job<'_, '_> {
             }
         }
     }
+}
+
+/// In the first letter of a feature that is not wanted.
+const OFF: u8 = 0x80;
+
+/// A feature, to ask for texts that do not use it.
+pub fn without(mut tag: Tag) -> Tag {
+    tag[0] ^= OFF;
+    tag
 }
 
 /// The features of all the texts, and the ones of each alphabet.

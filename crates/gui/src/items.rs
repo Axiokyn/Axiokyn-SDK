@@ -301,6 +301,9 @@ impl Tree {
                 if image.dims().contains(&0) {
                     return Look::None;
                 }
+                if let Some(all) = image.pieces() {
+                    return Look::Pieces(all.clone());
+                }
                 let tint = color(image::RECOLOR);
                 let (fit, turn) = (fit(self.num(node, image::FIT)), self.num(node, image::TURN));
                 Look::Picture(Rc::new(Picture { image, tint, fit, turn }))

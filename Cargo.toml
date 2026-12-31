@@ -3,7 +3,7 @@
 # common base (crates/kit), and the gallery, an app that shows all of it.
 [workspace]
 resolver = "3"
-members = ["crates/base", "crates/gui", "crates/gui-build", "crates/kit-build", "crates/kit", "gallery/app", "gallery/ui"]
+members = ["crates/base", "crates/gui", "crates/gui-build", "crates/kit-build", "crates/kit", "crates/view", "gallery/app", "gallery/ui"]
 default-members = ["gallery/app"]
 exclude = ["template", "tools"]
 
@@ -48,6 +48,9 @@ debug = "line-tables-only"
 opt-level = 3
 
 [profile.dev.package.axiokyn-gui]
+opt-level = 3
+
+[profile.dev.package.axiokyn-view]
 opt-level = 3
 
 [profile.dev.package."*"]

@@ -178,3 +178,17 @@ fn what_a_family_asks_for() {
     assert_eq!(long("Inter:tnum", "abc"), long("Inter", "abc"));
     assert_eq!(long("Inter:", "111"), long("Inter", "111"));
 }
+
+/// Lines as tall as someone says.
+#[test]
+fn the_height_of_a_line() {
+    let _ = text("1", Wrap::No);
+    for (size, height) in [(12.0, 18.0), (13.0, 20.0), (30.0, 22.0)] {
+        for scale in [1.0, 1.25, 2.0] {
+            let style = Style { family: "Inter".into(), size, ..Default::default() };
+            let line = line_for(&style, height, scale);
+            let mut t = Text::new("a\nb\nc".into(), Style { line, ..style }, Wrap::No, scale);
+            assert!((t.size(None)[1] - height * 3.0).abs() < 0.01, "{:?}", t.size(None));
+        }
+    }
+}

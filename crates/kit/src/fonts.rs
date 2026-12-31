@@ -17,6 +17,8 @@ macro_rules! family {
 
 /// Inter's file alone, for an app that has no other.
 pub const INTER: &[u8] = include_bytes!("../fonts/inter/inter.ttf");
+/// The one the names of the apps are written with.
+pub const SORA: &[u8] = include_bytes!("../fonts/sora/sora.ttf");
 
 /// id (the stored value), family name, its file: from 400 to 700
 /// (tools/fonts.py makes them).

@@ -1,5 +1,6 @@
 //! Pictures: the ones of the design and the ones the app makes.
 
+use crate::pieces::Pieces;
 use axiokyn_base::svg::Drawing;
 use axiokyn_base::{picture, png};
 use std::cell::RefCell;
@@ -88,6 +89,7 @@ pub type Pixels = PixelBuffer<PixelRgba>;
 enum Kind {
     Pixels { pixels: Pixels, premultiplied: bool },
     Drawing(Drawing),
+    Pieces([u32; 2], Pieces),
 }
 
 /// A size, and how much it is turned (in halves of a degree).
@@ -153,6 +155,17 @@ impl Image {
         Drawing::read_styled(file, sheet).map(|d| Self::of(Kind::Drawing(d))).unwrap_or_default()
     }
 
+    /// One that is as large as `size`, in units, made of these pieces.
+    pub fn from_pieces(size: [u32; 2], pieces: Pieces) -> Self {
+        Self::of(Kind::Pieces(size, pieces))
+    }
+    pub fn pieces(&self) -> Option<&Pieces> {
+        match &self.0.as_deref()?.kind {
+            Kind::Pieces(_, p) => Some(p),
+            _ => None,
+        }
+    }
+
     /// Its own size, in pixels.
     pub fn size(&self) -> crate::screen::PhysicalSize {
         let [width, height] = self.dims();
@@ -163,12 +176,13 @@ impl Image {
             None => [0; 2],
             Some(Picture { kind: Kind::Pixels { pixels, .. }, .. }) => [pixels.width, pixels.height],
             Some(Picture { kind: Kind::Drawing(d), .. }) => d.dims(),
+            Some(Picture { kind: Kind::Pieces(size, _), .. }) => *size,
         }
     }
 
     /// Its pixels, a drawing painted to fit in a size, turned around its
     /// middle that many degrees; and if their colours are already multiplied
-    /// by their alpha.
+    /// by their alpha. One made of pieces has none.
     pub fn pixels(&self, fit: [u32; 2], turn: f32) -> Option<(Pixels, bool)> {
         let p = self.0.as_deref()?;
         // (A step nobody sees: a turn that goes on makes no more than these.)
@@ -178,7 +192,7 @@ impl Image {
         {
             return Some((pixels.clone(), *premultiplied));
         }
-        if fit.contains(&0) {
+        if fit.contains(&0) || self.pieces().is_some() {
             return None;
         }
         let mut all = p.painted.borrow_mut();
@@ -193,6 +207,7 @@ impl Image {
                 Pixels::clone_from_slice(&d.paint([w, h], turn), w, h)
             }
             Kind::Pixels { pixels, premultiplied } => turned(pixels, *premultiplied, fit, turn),
+            Kind::Pieces(..) => return None,
         };
         all.truncate(SIZES - 1);
         all.insert(0, ((fit, steps), out.clone()));

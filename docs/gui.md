@@ -38,6 +38,7 @@ stops the build with its file, line and column.
 | `pointer`, `scroll` | Mouse, wheel and touch: who hears them, and what moves |
 | `input`, `field` | Keyboard and focus, texts that are written |
 | `reader` | What a screen reader is told of a window |
+| `author`, `pieces` | A window whose content is said by code and not by a design: [`crates/view`](view.md) |
 | `native` | The windows of each desktop, the mouse, the keyboard, the clipboard and what is dragged: `wayland`, `x11`, `windows` |
 | `host` | The app's windows on them, and screen readers: `atspi` on Linux, `uia` on Windows |
 | `platform` | The same windows without a screen, for the pictures of the tests |
@@ -56,8 +57,8 @@ only those.
 | `unicode` | Where a letter, a word and a line end, which way each one is read, its alphabet; Unicode 17 |
 | `font`, `fonts` | OpenType files: letters into glyphs, their places and their drawings, in colours too; and the fonts of the system |
 | `canvas`, `gradient` | A picture to draw on: shapes, lines, gradients, other pictures, and masks to cut them |
-| `path`, `raster`, `svg` | Shapes, their pixels, and drawings in SVG files, as the icons of a desktop are: with style sheets, gradients, clips, masks, blurs and shadows, packed too (`.svgz`); not their texts |
-| `picture`, `png`, `deflate` | Pictures: PNG, JPEG, WebP, GIF and BMP are read (`read_small`: made small meanwhile, without holding the large one), and PNG written, with its texts |
+| `path`, `raster`, `svg` | Shapes, their pixels, and drawings in SVG files, as the icons of a desktop are: with style sheets, gradients, clips, masks, blurs and shadows, packed too (`.svgz`); not their texts. `read_drawn` leaves out the pictures inside, for a file that comes from others |
+| `picture`, `png`, `deflate` | Pictures: PNG, JPEG, WebP, GIF, BMP and ICO are read (`read_small`: made small meanwhile, without holding the large one), and PNG written, with its texts |
 | `bus` | D-Bus: notifications, the panel's icon, portals, one instance (Linux) |
 | `wayland` | The desktop on Wayland, spoken to directly: for a program without a window of the engine too (Linux) |
 | `sys`, `maths` | What is asked of the system that Rust has not (Linux); two functions that would tie a program to a new glibc |
@@ -141,6 +142,9 @@ export component Greeting is Box {
   each piece is and how far it is from the next one.
 - **What is chosen** in an `Input` is its `chosen-text`: for an app that has a
   menu or a key of its own for it.
+- **A secret:** an `Input` with `secret: true` shows a dot for each letter. It
+  is not copied, nor told to a screen reader, and nothing says where its words
+  end.
 - **`LongList`:** a component with this name that is a `Mover`. Of a `for`
   right inside it only the rows in sight exist, one under another, so a list
   can have any length.
@@ -179,8 +183,8 @@ export component Greeting is Box {
 
 The name of a family can also ask for something its font can do, by its
 OpenType name: `font-family: "Inter:tnum"` has all the figures as wide, and
-`"Inter:tnum,zero"` would ask for two things. A font without them is used as
-it is. The fonts of the kit keep `tnum` and what every text uses.
+`"Inter:tnum,zero"` would ask for two things; with a minus, `"Inter:-calt"`, it
+does not do what it would by itself. A font without them is used as it is. The fonts of the kit keep `tnum` and what every text uses.
 
 A letter the font does not have is taken from one of the system, emoji in
 their colours. Any alphabet can be written: what is read from the right, what

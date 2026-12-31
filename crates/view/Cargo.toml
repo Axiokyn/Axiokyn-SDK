@@ -1,0 +1,19 @@
+[package]
+name = "axiokyn-view"
+description = "Interfaces written in Rust, made again from what the app has every time something changes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+axiokyn-base = { path = "../base" }
+axiokyn-gui = { path = "../gui" }
+axiokyn-kit = { path = "../kit" }
+
+[build-dependencies]
+axiokyn-gui-build = { path = "../gui-build" }

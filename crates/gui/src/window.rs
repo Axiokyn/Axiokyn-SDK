@@ -64,6 +64,9 @@ pub struct Window {
     pub id: Cell<u64>,
     pub shown: crate::screen::Shown,
     pub input: crate::input::Input,
+    pub(crate) author: RefCell<Option<Rc<dyn crate::author::Author>>>,
+    /// It has something new to show.
+    pub(crate) asked: Cell<bool>,
 }
 
 /// Something open over a window.
@@ -118,6 +121,8 @@ impl Window {
             id: Cell::default(),
             shown: Default::default(),
             input: Default::default(),
+            author: Default::default(),
+            asked: Default::default(),
         });
         w.global_trees.iter().for_each(|t| t.init());
         let def = crate::unit::tree(crate::unit::unit().unit.windows[i]);
@@ -136,6 +141,7 @@ impl Window {
     pub fn scale(&self) -> f32 {
         graph::num(self.told + SCALE) as f32
     }
+    /// 1 if the desktop would like it dark, 2 light, 0 if it does not mind.
     pub fn color_scheme(&self) -> u32 {
         graph::num(self.told + SCHEME) as u32
     }
@@ -144,9 +150,11 @@ impl Window {
     }
     pub fn set_color_scheme(&self, v: u32) {
         graph::set(self.told + SCHEME, Value::Num(v as f64));
+        self.tell_author();
     }
     pub fn set_reduced_motion(&self, v: bool) {
         graph::set(self.told + STILL, Value::Bool(v));
+        self.tell_author();
     }
 
     /// Its size in pixels.
@@ -198,6 +206,7 @@ impl Window {
     /// (`paint::mark_dirty`).
     pub fn wants_paint(&self) -> bool {
         self.whole.get()
+            || self.asked.get()
             || !self.region.borrow().is_empty()
             || self.tree.borrow().iter().any(|t| paint::needed(t, 0))
             || self.popups.borrow().iter().any(|p| p.moved.get() || paint::needed(&p.tree, 0))
@@ -210,6 +219,10 @@ impl Window {
 
     /// Brings everything up to date and says which parts have to be painted.
     pub fn prepare(self: &Rc<Self>) -> Region {
+        self.asked.set(false);
+        if let Some(a) = self.author() {
+            a.frame(self);
+        }
         tree::settle();
         self.place_popups();
         tree::settle();

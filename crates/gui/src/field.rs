@@ -87,7 +87,12 @@ pub struct Field {
     /// Letters that are being put together, and which are selected.
     composed: String,
     composed_part: Option<(usize, usize)>,
+    /// Only how many letters it has is seen.
+    secret: bool,
 }
+
+/// What is seen of each letter of a secret.
+const DOT: &str = "•";
 
 impl Field {
     /// The text changed outside.
@@ -105,13 +110,26 @@ impl Field {
     fn selected(&self) -> Range<usize> {
         self.anchor.min(self.cursor)..self.anchor.max(self.cursor)
     }
+    /// How many bytes this has once it is seen.
+    fn wide(&self, text: &str) -> usize {
+        if self.secret { text.chars().count() * DOT.len() } else { text.len() }
+    }
+    /// The byte of what is seen for one of the text.
+    fn shown(&self, at: usize) -> usize {
+        self.wide(&self.text[..at])
+    }
     fn composing(&self) -> Range<usize> {
-        self.cursor..self.cursor + self.composed.len()
+        let from = self.shown(self.cursor);
+        from..from + self.wide(&self.composed)
     }
     /// The byte of the text for one of what is seen.
     fn real(&self, seen: usize) -> usize {
         let c = self.composing();
-        if seen <= c.start { seen } else { seen.max(c.end) - c.len() }
+        let seen = if seen <= c.start { seen } else { seen.max(c.end) - c.len() };
+        if !self.secret {
+            return seen;
+        }
+        self.text.char_indices().nth(seen / DOT.len()).map_or(self.text.len(), |c| c.0)
     }
 
     fn remember(&mut self, c: Change) {
@@ -225,12 +243,16 @@ fn with<R>(t: &Tree, node: u32, f: impl FnOnce(&mut Field) -> R) -> R {
     }
     let State::Field(x) = &mut *s else { unreachable!() };
     x.align(&now);
+    x.secret = t.flag(node, prop::SECRET);
     f(x)
 }
 
 /// What is seen of a text: with the letters that are being put together.
 pub fn seen(t: &Tree, node: u32) -> SharedText {
     with(t, node, |f| {
+        if f.secret {
+            return DOT.repeat(f.text.chars().chain(f.composed.chars()).count()).into();
+        }
         if f.composed.is_empty() {
             return f.text.clone();
         }
@@ -246,19 +268,26 @@ pub fn marks(t: &Tree, node: u32) -> Marks {
     let blinks = t.window().is_some_and(|w| w.is_caret_seen());
     with(t, node, |f| {
         if !f.composed.is_empty() {
-            let part = f.composed_part.map(|(a, b)| f.cursor + a..f.cursor + b);
-            let end = f.composing().end;
+            let Range { start, end } = f.composing();
+            let part = f.composed_part.map(|p| [p.0, p.1].map(|at| start + f.wide(&f.composed[..at])));
+            let part = part.map(|[a, b]| a..b);
             return Marks { caret: part.as_ref().map(|p| (p.end, f.above, width)), selected: part.unwrap_or(end..end) };
         }
         let selected = f.selected();
         let shown = selected.is_empty() && on && f.focused && blinks;
-        Marks { selected, caret: shown.then_some((f.cursor, f.above, width)) }
+        let selected = f.shown(selected.start)..f.shown(selected.end);
+        Marks { selected, caret: shown.then_some((f.shown(f.cursor), f.above, width)) }
     })
 }
 
-/// Where the selection starts, and where the caret is.
+/// Where the selection starts, and where the caret is, in what a reader is
+/// told of the text.
 pub fn selection(t: &Tree, node: u32) -> (usize, usize) {
-    with(t, node, |f| (f.anchor, f.cursor))
+    with(t, node, |f| (f.shown(f.anchor), f.shown(f.cursor)))
+}
+/// The byte of the text for one of what a reader is told of it.
+pub fn told(t: &Tree, node: u32, at: usize) -> usize {
+    with(t, node, |f| if f.secret { f.real(at) } else { at })
 }
 
 /// One of these texts, with everything it needs to change.
@@ -292,6 +321,7 @@ impl Here<'_> {
 
     fn caret_at(&self, at: usize, above: bool) -> [f32; 4] {
         let (t, n) = (&self.i.tree, self.i.node);
+        let at = self.with(|f| f.shown(at));
         let (space, width) = (t.space(n), t.num(n, prop::CURSOR_WIDTH));
         t.with_text(n, |x| x.caret(&space, at, above, width))
     }
@@ -338,6 +368,12 @@ impl Here<'_> {
             return;
         }
         let alone = selected.is_empty() || select;
+        // Where its words end is a secret too.
+        let way = match way {
+            Way::NextWord if self.flag(prop::SECRET) => Way::End,
+            Way::PreviousWord if self.flag(prop::SECRET) => Way::Start,
+            way => way,
+        };
         let seen = |x: f32, dy: f32| {
             let c = self.caret();
             self.byte_at([x, c[1] + c[3] / 2.0 + dy])
@@ -443,6 +479,9 @@ impl Here<'_> {
     }
 
     fn copy(&self, primary: bool) {
+        if self.flag(prop::SECRET) {
+            return;
+        }
         let part: String = self.with(|f| f.text[f.selected()].into());
         if !part.is_empty() {
             clipboard().set_text(primary, &part);
@@ -465,6 +504,7 @@ impl Here<'_> {
     }
     fn grow_for(&self, clicks: u8) {
         match clicks {
+            1 | 2 if self.flag(prop::SECRET) => self.grow(|t, _| 0..t.len()),
             1 => self.grow(word_at),
             2 => self.grow(|t, at| previous_break(t, at)..next_break(t, at)),
             _ => {}
@@ -577,7 +617,7 @@ pub fn key(w: &Rc<Window>, i: &Item, k: &Key) -> bool {
             ("a", false) => h.select_all(),
             ("c", false) => h.copy(false),
             ("v", false) if !fixed => h.paste(false),
-            ("x", false) if !fixed => {
+            ("x", false) if !fixed && !h.flag(prop::SECRET) => {
                 h.copy(false);
                 h.delete_selected(true);
             }

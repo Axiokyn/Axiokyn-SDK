@@ -1,0 +1,148 @@
+// The window of an interface written in Rust: what is painted, in pictures
+// made of pieces, and the fields between them, which are of the engine.
+
+// A text that is written. All of its places are in the window.
+export struct Field {
+    id: int,
+    left: length,
+    top: length,
+    across: length,
+    down: length,
+    // What is seen of it.
+    cut-left: length,
+    cut-top: length,
+    cut-across: length,
+    cut-down: length,
+    text: string,
+    // Another one: the text is the app's again.
+    version: int,
+    // Another one: it takes the keys.
+    focus: int,
+    // Another one than 0: all of its text is selected.
+    chosen: int,
+    name: string,
+    family: string,
+    size: length,
+    weight: int,
+    line: float,
+    color: color,
+    marked: color,
+    marked-text: color,
+    many: bool,
+    secret: bool,
+    enabled: bool,
+}
+
+export struct Layer {
+    scene: image,
+    fields: [Field],
+}
+
+component Line is Input {
+    given <Field> of;
+    reader-name: root.of.name;
+    enabled: root.of.enabled;
+    secret: root.of.secret;
+    font-family: root.of.family;
+    font-size: root.of.size;
+    font-weight: root.of.weight;
+    line-height: root.of.line;
+    color: root.of.color;
+    selected-background: root.of.marked;
+    selected-color: root.of.marked-text;
+    callback told(string);
+    own <int> version: root.of.version;
+    own <int> asked: root.of.focus;
+    own <int> chosen: root.of.chosen;
+    function choose() {
+        if (root.of.chosen != 0) {
+            self.text = root.of.text;
+            self.select-all();
+        }
+    }
+    changed version => { self.text = root.of.text; }
+    changed chosen => { self.choose(); }
+    changed asked => { if (root.of.focus != 0) { self.focus(); } }
+    init => {
+        self.text = root.of.text;
+        self.choose();
+        if (root.of.focus != 0) { self.focus(); }
+    }
+    edited => { root.told(self.text); }
+}
+
+export component ViewWindow is Window {
+    given <[Layer]> layers;
+    given <string> name;
+    given <image> picture;
+    // The least and the most it can measure.
+    given <length> least-width;
+    given <length> least-height;
+    given <length> most-width: 1000000px;
+    given <length> most-height: 1000000px;
+    callback edited(int, string);
+    callback has-keys(int, bool);
+    // How tall the text of a field of many lines is.
+    callback tall(int, length);
+    title: root.name;
+    icon: root.picture;
+    frameless: true;
+    background: transparent;
+    min-width: root.least-width;
+    min-height: root.least-height;
+    max-width: root.most-width;
+    max-height: root.most-height;
+    for l in root.layers: Box {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        Image {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            source: l.scene;
+        }
+        for f in l.fields: Box {
+            x: f.cut-left;
+            y: f.cut-top;
+            width: f.cut-across;
+            height: f.cut-down;
+            clip: true;
+            if !f.many: Line {
+                x: f.left - f.cut-left;
+                y: f.top - f.cut-top;
+                width: f.across;
+                height: f.down;
+                of: f;
+                one-line: true;
+                align-down: center;
+                told(t) => { root.edited(f.id, t); }
+                changed has-keys => { root.has-keys(f.id, self.has-keys); }
+            }
+            if f.many: pane := Mover {
+                x: f.left - f.cut-left;
+                y: f.top - f.cut-top;
+                width: f.across;
+                height: f.down;
+                content-width: self.width;
+                content-height: max(self.height, many.wanted-height);
+                many := Line {
+                    x: 0px;
+                    y: 0px;
+                    width: f.across;
+                    height: pane.content-height;
+                    of: f;
+                    one-line: false;
+                    wrap: words;
+                    told(t) => { root.edited(f.id, t); }
+                    own <length> wants: self.wanted-height;
+                    changed wants => { root.tall(f.id, self.wants); }
+                    changed has-keys => { root.has-keys(f.id, self.has-keys); }
+                    init => { root.tall(f.id, self.wants); }
+                }
+            }
+        }
+    }
+}

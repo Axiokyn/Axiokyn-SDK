@@ -430,6 +430,10 @@ impl Window {
     pub fn mouse(self: &Rc<Self>, e: Event) -> bool {
         graph::advance(crate::timer::clock());
         tree::settle();
+        if self.author().is_some_and(|a| a.mouse(self, &e)) {
+            tree::settle();
+            return true;
+        }
         let took = graph::untracked(|| self.do_mouse(e));
         tree::settle();
         took

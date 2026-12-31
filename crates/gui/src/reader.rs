@@ -80,6 +80,8 @@ pub struct Writing {
     pub selected: [usize; 2],
     pub lines: bool,
     pub read_only: bool,
+    /// Its text is only how long it is.
+    pub secret: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -238,7 +240,10 @@ fn act(w: &Rc<Window>, i: &Item, ask: Ask) {
             t.set(i.node, field::TEXT, Value::Str(text.into()));
             t.call(i.node, field::EDITED, &[]);
         }
-        Ask::Select(from, to) if is_field => crate::field::select(w, i, from as i32, to as i32),
+        Ask::Select(from, to) if is_field => {
+            let [from, to] = [from, to].map(|at| crate::field::told(t, i.node, at) as i32);
+            crate::field::select(w, i, from, to);
+        }
         _ => {}
     }
 }
@@ -465,7 +470,9 @@ impl Making {
 
     fn field(&mut self, t: &Rc<Tree>, node: u32) -> Node {
         let enabled = t.flag(node, field::ENABLED);
-        let text = t.string(node, field::TEXT).as_str().to_owned();
+        let secret = t.flag(node, field::SECRET);
+        let text = if secret { crate::field::seen(t, node) } else { t.string(node, field::TEXT) };
+        let text = text.as_str().to_owned();
         let (from, to) = crate::field::selection(t, node);
         let name = match told(t, node, "name") {
             Some(Value::Str(s)) => s.as_str().to_owned(),
@@ -479,6 +486,7 @@ impl Making {
                 text,
                 lines: !t.flag(node, field::SINGLE_LINE),
                 read_only: t.flag(node, field::READ_ONLY),
+                secret,
             }),
             disabled: !enabled,
             focusable: enabled,

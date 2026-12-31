@@ -342,6 +342,20 @@ pub fn line_height(s: &Style) -> Option<f32> {
     with(|f| f.line(s)).map(|l| s.size * l[3])
 }
 
+/// The `line` a style needs for its lines to be this tall, in units.
+pub fn line_for(s: &Style, height: f32, scale: f32) -> Option<f32> {
+    with(|f| {
+        let plain = Style { line: None, ..s.clone() };
+        let natural = f.line(&plain)?[3] * s.size;
+        (natural > 0.0).then(|| (height + natural - Rows::new(f, &plain, scale).height / scale) / natural)
+    })
+}
+
+/// A font the app brings besides the ones of its design.
+pub fn add_font(file: &'static [u8]) {
+    with(|f| f.fonts.add(file));
+}
+
 fn fits(bottom: f32, height: f32) -> bool {
     bottom <= height + LITTLE
 }

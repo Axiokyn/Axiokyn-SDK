@@ -3,6 +3,7 @@
 
 mod bmp;
 mod gif;
+mod ico;
 mod jpeg;
 mod vp8;
 mod vp8l;
@@ -21,7 +22,8 @@ pub struct Picture {
 /// No picture has more pixels, and one that says it has is not read.
 pub(crate) const MOST: u64 = 1 << 28;
 
-/// PNG, JPEG, WebP, GIF or BMP; of one that moves, how it begins.
+/// PNG, JPEG, WebP, GIF, BMP or ICO; of one that moves, how it begins, and of
+/// an icon, the largest.
 pub fn read(file: &[u8]) -> Option<Picture> {
     read_within(file, MOST)
 }
@@ -37,6 +39,7 @@ pub fn read_within(file: &[u8], most: u64) -> Option<Picture> {
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', rest @ ..] => webp::read(rest, most),
         [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', rest @ ..] => gif::read(rest, most),
         [b'B', b'M', ..] => bmp::read(file, most),
+        [0, 0, 1, 0, ..] => ico::read(file, most),
         _ => None,
     }
 }

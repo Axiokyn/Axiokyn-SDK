@@ -3,6 +3,7 @@
 
 pub mod anim;
 pub mod api;
+pub mod author;
 #[allow(dead_code)]
 pub mod defs;
 pub mod draw;
@@ -21,6 +22,7 @@ pub mod model;
 pub mod native;
 pub mod paint;
 pub mod path;
+pub mod pieces;
 pub mod platform;
 pub mod pointer;
 pub mod reader;

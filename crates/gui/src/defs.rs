@@ -431,6 +431,7 @@ pub const CLASSES: &[(&str, &[&str])] = &[
             "edited",
             "key-typed",
             "wrap",
+            "secret",
         ],
     ),
     (
@@ -591,6 +592,7 @@ pub mod item {
         pub const EDITED: u32 = 18;
         pub const KEY_TYPED: u32 = 19;
         pub const WRAP: u32 = 20;
+        pub const SECRET: u32 = 21;
     }
     pub mod touch {
         pub const ENABLED: u32 = 0;

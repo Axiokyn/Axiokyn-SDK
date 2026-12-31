@@ -1,5 +1,5 @@
-//! What the desktop says about double clicks and carets, now and when it
-//! changes, asked through the portal so that it also works in a sandbox.
+//! What the desktop says about double clicks, carets and dark windows, now and
+//! when it changes, asked through the portal so that it also works in a sandbox.
 
 use super::on_main_thread;
 use crate::{input, pointer};
@@ -30,12 +30,19 @@ fn blink(v: &Value) {
     }
 }
 
+fn scheme(v: &Value) {
+    if let Some(n) = v.int().and_then(|n| u32::try_from(n).ok()) {
+        let _ = on_main_thread(move || crate::api::set_color_scheme(n));
+    }
+}
+
 type Setting = (&'static str, &'static str, fn(&Value));
-const SETTINGS: [Setting; 4] = [
+const SETTINGS: [Setting; 5] = [
     ("org.gnome.desktop.interface", "cursor-blink", blink),
     ("org.gnome.desktop.interface", "cursor-blink-time", blink_time),
     ("org.gnome.desktop.peripherals.mouse", "double-click", click),
     ("org.kde.kdeglobals.KDE", "DoubleClickInterval", click),
+    ("org.freedesktop.appearance", "color-scheme", scheme),
 ];
 
 const PORTAL: To = To {

@@ -36,6 +36,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "axiokyn-view"
+version = "0.1.0"
+dependencies = [
+ "axiokyn-base",
+ "axiokyn-gui",
+ "axiokyn-gui-build",
+ "axiokyn-kit",
+]
+
+[[package]]
 name = "gallery"
 version = "0.1.0"
 dependencies = [

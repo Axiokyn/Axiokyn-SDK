@@ -3,7 +3,7 @@
 
 use crate::unit;
 use crate::value::SharedText;
-use axiokyn_base::font::{Font, Measures, Run, Shaper};
+use axiokyn_base::font::{Font, Measures, Run, Shaper, without};
 use axiokyn_base::fonts::{self, Letters, Others, Source};
 use axiokyn_base::map;
 use axiokyn_base::unicode::{Script, decompose, general, kind, nfc};
@@ -51,10 +51,15 @@ impl Face {
 type Tag = [u8; 4];
 
 /// A name can say what to ask the font for after two points, as in
-/// "Inter:tnum": what it is of, and what is asked.
+/// "Inter:tnum": what it is of, and what is asked. With a minus it is what the
+/// font has to leave out ([`axiokyn_base::font::without`]).
 fn parts(name: &str) -> (&str, Rc<[Tag]>) {
     let (name, asked) = name.split_once(':').unwrap_or((name, ""));
-    (name.trim(), asked.split([',', ' ']).filter_map(|t| t.as_bytes().try_into().ok()).collect())
+    let tag = |t: &str| match t.strip_prefix('-') {
+        Some(t) => t.as_bytes().try_into().ok().map(without),
+        None => t.as_bytes().try_into().ok(),
+    };
+    (name.trim(), asked.split([',', ' ']).filter_map(tag).collect())
 }
 
 /// The fonts for a family and a weight.
@@ -91,6 +96,12 @@ impl Fonts {
     pub fn with(files: impl Iterator<Item = &'static [u8]>) -> Self {
         let own = files.flat_map(|d| (0..Font::many(d)).filter_map(|i| Font::read(d, i))).collect();
         Self { own, faces: Vec::new(), system: HashMap::new(), others: HashMap::new(), families: Vec::new() }
+    }
+
+    pub fn add(&mut self, file: &'static [u8]) {
+        self.own.extend((0..Font::many(file)).filter_map(|i| Font::read(file, i)));
+        // Some may have been looked for already.
+        self.families.clear();
     }
 
     /// The number of a family with a weight. `None` if there are no fonts.

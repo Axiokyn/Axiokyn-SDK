@@ -40,6 +40,7 @@ first minute:
 | `crates/kit-build` | What an app's build script calls |
 | `crates/gui`, `crates/gui-build` | The engine that draws, and the compiler of the `.ui` files |
 | `crates/base` | What the engine stands on: letters and fonts, pictures, shapes, D-Bus |
+| `crates/view` | Interfaces written in Rust instead of in a design, on the same engine |
 | `gallery` | The example app |
 | `template` | What a new app starts from |
 | `tools` | Make an app, check it, package it |
@@ -47,6 +48,7 @@ first minute:
 - [How to make an app](docs/start.md)
 - [Every piece](docs/components.md)
 - [The language of the design, and the engine](docs/gui.md)
+- [Interfaces written in Rust](docs/view.md)
 
 It needs Rust 1.91 or later. The SDK is © Axiokyn and is licensed under the
 [GNU General Public License v3.0 or later](LICENSE); what it has from others is

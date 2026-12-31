@@ -195,6 +195,7 @@ fn role(n: &Node) -> (u32, &'static str) {
         Role::Dialog => (16, "dialog"),
         Role::Alert => (101, "notification"),
         Role::Tip => (64, "tool tip"),
+        Role::Field if n.writing.as_ref().is_some_and(|w| w.secret) => (40, "password text"),
         Role::Field => (79, "entry"),
         Role::Window => (23, "frame"),
     }
@@ -441,6 +442,8 @@ fn answer(m: &Message) -> Answer {
             let without = |from: usize, to: usize| [&w.text[..from.min(to)], &w.text[from.max(to)..]];
             match member {
                 "SetTextContents" => ask(Ask::Write(m.text(0).to_owned())),
+                // What it was told is not the text.
+                _ if w.secret => Ok(vec![false.into()]),
                 "InsertText" => {
                     let [a, b] = without(byte(int(0)), byte(int(0)));
                     ask(Ask::Write([a, m.text(1), b].concat()))

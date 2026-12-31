@@ -68,6 +68,16 @@ thread_local! {
     /// Every window there is, with a number that is not used again.
     static WINDOWS: RefCell<Vec<(u64, rc::Weak<Window>)>> = const { RefCell::new(Vec::new()) };
     static LAST: Cell<u64> = const { Cell::new(0) };
+    static SCHEME: Cell<u32> = const { Cell::new(0) };
+}
+
+/// What the desktop would like of every window: 1 dark, 2 light, 0 it does not
+/// mind. (On Windows nobody asks it.)
+#[cfg(target_os = "linux")]
+pub(crate) fn set_color_scheme(v: u32) {
+    if SCHEME.replace(v) != v {
+        windows().iter().for_each(|w| w.set_color_scheme(v));
+    }
 }
 
 /// Creates the window number `i` of the design.
@@ -78,6 +88,10 @@ pub fn create(i: usize) -> Rc<Window> {
         l.get()
     });
     w.id.set(id);
+    match SCHEME.get() {
+        0 => {}
+        v => w.set_color_scheme(v),
+    }
     WINDOWS.with(|all| {
         let mut all = all.borrow_mut();
         all.retain(|w| w.1.strong_count() > 0);

@@ -693,3 +693,145 @@ fn a_library_that_is_not_there() {
     let e = f.compile().map(|_| ()).unwrap_err();
     assert!(e.contains("main.ui:1") && e.contains("there is no library @other"), "{e}");
 }
+
+/// A secret shows how long it is and nothing else, but it is written as any
+/// other text.
+#[test]
+fn a_secret() {
+    let s = show(
+        r#"export component Main is Window {
+            background: white;
+            shared <string> written: "clave ñu";
+            field := Input {
+                color: black; selected-background: black; selected-color: white; font-size: 12px;
+                x: 0px; y: 0px; width: 160px; height: 20px; secret: true; text <-> root.written;
+                init => { self.focus(); }
+            }
+        }"#,
+    );
+    use axiokyn_gui::input::key;
+    let press = |c: char| s.window.tell_event(WindowEvent::KeyPressed { text: c.to_string().into() });
+    let key = |c: char| {
+        press(c);
+        s.window.tell_event(WindowEvent::KeyReleased { text: c.to_string().into() });
+        s.settle();
+    };
+    key(key::END);
+    key(key::BACKSPACE);
+    key(key::LEFT);
+    key('!');
+    assert_eq!(s.text("written"), "clave !ñ");
+    // A word at a time would say where its words are.
+    press(key::CONTROL);
+    key(key::LEFT);
+    s.window.tell_event(WindowEvent::KeyReleased { text: key::CONTROL.to_string().into() });
+    key('>');
+    assert_eq!(s.text("written"), ">clave !ñ");
+    // Nor is it copied.
+    axiokyn_gui::field::copy("before");
+    press(key::CONTROL);
+    for c in ['a', 'c', 'x'] {
+        key(c);
+    }
+    assert_eq!(s.text("written"), ">clave !ñ");
+    key(key::END);
+    key('v');
+    s.window.tell_event(WindowEvent::KeyReleased { text: key::CONTROL.to_string().into() });
+    assert_eq!(s.text("written"), ">clave !ñbefore");
+    let field = s.window.focused().unwrap();
+    assert_eq!(axiokyn_gui::field::seen(&field.tree, field.node).as_str(), "•".repeat(15));
+    let click = |x| {
+        s.click(x, 10.0);
+        axiokyn_gui::field::told(&field.tree, field.node, 3 * 8)
+    };
+    assert_eq!(click(1.0), ">clave !".len());
+    key('0');
+    assert!(s.text("written").starts_with("0>"));
+}
+
+/// What some code of the app draws, and hears before anything else.
+#[test]
+fn a_window_with_an_author() {
+    use axiokyn_gui::author::Author;
+    use axiokyn_gui::draw::{Rect, Region};
+    use axiokyn_gui::paint::Look;
+    use axiokyn_gui::pieces::Piece;
+    use axiokyn_gui::pointer::{Event, Kind};
+    use axiokyn_gui::{Color, Image};
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct Who {
+        frames: RefCell<u32>,
+        heard: RefCell<Vec<[f32; 2]>>,
+    }
+    impl Author for Who {
+        fn frame(&self, _: &Rc<Window>) {
+            *self.frames.borrow_mut() += 1;
+        }
+        fn mouse(&self, _: &Rc<Window>, e: &Event) -> bool {
+            if e.kind == Kind::Press {
+                self.heard.borrow_mut().push(e.at);
+            }
+            e.at[0] < 100.0
+        }
+        fn key(&self, _: &Rc<Window>, _: &axiokyn_gui::input::Key, _: bool) -> bool {
+            false
+        }
+    }
+
+    let s = show(
+        r#"export component Main is Window {
+            background: white;
+            given <image> drawn;
+            shown <int> clicks: area.times;
+            area := Touch { own <int> times; clicked => { self.times += 1; } }
+            Image { x: 10px; y: 0px; width: 390px; height: 300px; source: root.drawn; }
+        }"#,
+    );
+    let who = Rc::new(Who::default());
+    s.window.set_author(who.clone());
+    s.click(50.0, 10.0);
+    s.click(150.0, 10.0);
+    assert_eq!((s.num("clicks"), who.heard.borrow().len()), (1.0, 2));
+    assert!(!s.window.wants_paint());
+    s.window.ask_frame();
+    assert!(s.window.wants_paint());
+    let frames = *who.frames.borrow();
+    s.window.prepare();
+    assert_eq!((*who.frames.borrow(), s.window.wants_paint()), (frames + 1, false));
+
+    let piece = |x: f32, color| Piece {
+        place: [x, 0.0, 10.0, 10.0],
+        clip: [0.0, 0.0, 390.0, 5.0],
+        alpha: 1.0,
+        look: Look::Fill(Color::from_bits(color).into()),
+    };
+    let red = 0xffff_0000;
+    let put = |all: Vec<Piece>| {
+        s.set("drawn", Image::from_pieces([390, 300], all.into()));
+        // (`set` has prepared it: what it said is lost.)
+    };
+    let changed = |all: Vec<Piece>| {
+        s.root.set(s.slot("set_drawn"), Image::from_pieces([390, 300], all.into()));
+        s.window.prepare().areas().to_vec()
+    };
+    put(vec![piece(0.0, red), piece(20.0, red), piece(40.0, red)]);
+    let mut out = vec![0u32; 400 * 300];
+    let mut region = Region::default();
+    region.add(Rect::new(0, 0, 400, 300));
+    s.window.paint(&mut out, 400, &region);
+    let row = |y: usize| (0..60).map(|x| out[y * 400 + x] == red).collect::<Vec<_>>();
+    assert_eq!(row(4), (0..60).map(|x| x / 10 % 2 == 1).collect::<Vec<_>>());
+    assert!(!row(5).contains(&true), "it is cut there");
+    // Only what is not the same is painted again.
+    let all = || vec![piece(0.0, red), piece(20.0, red), piece(40.0, red)];
+    assert!(changed(all()).is_empty());
+    let mut one = all();
+    one[1] = piece(20.0, 0xff00_ff00);
+    assert_eq!(changed(one.clone()), [Rect::new(30, 0, 40, 5)]);
+    one.remove(1);
+    assert_eq!(changed(one.clone()), [Rect::new(30, 0, 40, 5)]);
+    one.insert(0, piece(60.0, red));
+    assert_eq!(changed(one), [Rect::new(70, 0, 80, 5)]);
+}

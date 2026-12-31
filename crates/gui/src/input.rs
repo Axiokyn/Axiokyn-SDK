@@ -208,6 +208,8 @@ pub struct Input {
     blink: Timer,
     /// The desktop knows that a text is being written, and where.
     writing: Cell<Option<[f32; 4]>>,
+    /// The keyboard is for this window.
+    active: Cell<bool>,
 }
 
 // ---------------------------------------------------------------- the focus
@@ -380,6 +382,7 @@ impl Window {
 
     /// The desktop gives the keyboard to this window, or to another.
     pub fn set_active(self: &Rc<Self>, on: bool) {
+        let news = self.input.active.replace(on) != on;
         graph::untracked(|| {
             if let Some(i) = self.focused() {
                 focus_event(self, &i, on, Reason::Window);
@@ -388,7 +391,14 @@ impl Window {
                 KEYS.with(|k| k.set(Keys::default()));
             }
         });
+        if news {
+            self.tell_author();
+        }
         tree::settle();
+    }
+    /// Whether the keyboard is for this window.
+    pub fn is_active(&self) -> bool {
+        self.input.active.get()
     }
 
     /// Whoever has the focus may be hidden, somewhere else, or gone.
@@ -485,6 +495,9 @@ impl Window {
         }
         let modifiers = modifiers_for(&text, plain);
         let k = Key { text, first, repeat, modifiers };
+        if self.author().is_some_and(|a| a.key(self, &k, pressed)) {
+            return true;
+        }
         self.drop_lost_focus();
         let mut i = self.focused();
         while let Some(who) = i {

@@ -9,7 +9,7 @@ mod shape;
 mod var;
 
 pub use glyph::{Drawn, Look, Pixels};
-pub use shape::{Glyph, Run, Shaper};
+pub use shape::{Glyph, Run, Shaper, without};
 pub use var::Axis;
 
 /// Numbers at a place of a file, which may not be there.

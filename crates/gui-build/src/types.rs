@@ -349,7 +349,7 @@ impl Base {
             (Base::Text | Base::Input, "wrap") => Enum(&WRAP),
             (Base::Input, "selected-background" | "selected-color") => Color,
             (Base::Input, "caret-width") => Length,
-            (Base::Input, "enabled" | "one-line" | "read-only" | "has-keys") => Bool,
+            (Base::Input, "enabled" | "one-line" | "read-only" | "has-keys" | "secret") => Bool,
             (Base::Input, "accepted" | "edited") => return call(vec![], Void),
             (Base::Input | Base::Keys, "key-typed") => {
                 return call(vec![structure("KeyPress")], Enum(&EVENT_RESULT));

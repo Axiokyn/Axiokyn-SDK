@@ -10,6 +10,7 @@ use crate::draw::{self, Area, Key, Paint, Rect, Region, Rounded, Shape, Sheet, S
 use crate::graph;
 use crate::image::Image;
 use crate::path::{self, Cap, Fit, Join, Outline, Rule, Step, Stroke, Style};
+use crate::pieces::{Piece, Pieces};
 use crate::text::{Inks, Placed};
 use crate::tree::Tree;
 use crate::value::{Brush, Color};
@@ -28,6 +29,7 @@ pub enum Look {
     Text(Rc<Placed>, Rc<Inks>),
     Picture(Rc<Picture>),
     Curve(Rc<Curve>),
+    Pieces(Pieces),
     /// Its children are not seen outside; the border and the corners, if any.
     Clip(Option<Rc<Frame>>),
     Fade(f32),
@@ -186,6 +188,23 @@ impl Around {
         true
     }
 
+    /// The same for one of the pieces something here is made of.
+    fn piece(&self, p: &Piece) -> Option<Self> {
+        let clip = shared(self.clip, p.clip)?;
+        let own = Self { clip, alpha: self.alpha * p.alpha, ..*self }.moved([p.place[0], p.place[1]]);
+        Some(own)
+    }
+
+    /// The pixels something of this size is painted on, of the ones it can be.
+    fn drawn(&self, look: &Look, [w, h]: [f32; 2], visible: Rect, scale: f32) -> Rect {
+        let mut r = pixels([0.0, 0.0, w, h], self.at, scale).round_out();
+        if matches!(look, Look::Text(p, _) if !p.clipped) {
+            // Some letters come out of their place a little.
+            r = r.grown(2);
+        }
+        r.and(&visible).unwrap_or_default()
+    }
+
     fn is_seen(&self, [w, h]: [f32; 2]) -> bool {
         w > 0.0 && h > 0.0 && shared(self.clip, [0.0, 0.0, w, h]).is_some()
     }
@@ -288,14 +307,13 @@ impl<'a> Update<'a> {
         let visible = inner.visible(&self.rounds[..inner.rounds], self.scale);
         let seen = visible.is_some() && inner.is_seen(size);
         let mut look_changed = false;
+        let mut before = Look::None;
         if flags & LOOKED == 0 && (seen || holds) {
             let look = graph::observe_more(paint, || t.look(node, size));
             let mut p = place.borrow_mut();
             look_changed = p.look != look;
             p.flags |= LOOKED;
-            let old = std::mem::replace(&mut p.look, look);
-            drop(p);
-            drop(old);
+            before = std::mem::replace(&mut p.look, look);
         }
         let mut p = place.borrow_mut();
         p.flags = p.flags & !BELOW | PLACED;
@@ -339,16 +357,12 @@ impl<'a> Update<'a> {
             let drawn = match (&p.look, visible) {
                 (Look::None, _) | (_, None) => Rect::default(),
                 _ if !seen => Rect::default(),
-                (look, Some(v)) => {
-                    let mut r = pixels([0.0, 0.0, size[0], size[1]], inner.at, self.scale).round_out();
-                    if matches!(look, Look::Text(p, _) if !p.clipped) {
-                        // Some letters come out of their place a little.
-                        r = r.grown(2);
-                    }
-                    r.and(&v).unwrap_or_default()
-                }
+                (look, Some(v)) => inner.drawn(look, size, v, self.scale),
             };
-            if look_changed || why.repaint || resized || inner.at != old.1 || drawn != old.2 {
+            let same_place = !(why.repaint || resized || inner.at != old.1 || drawn != old.2);
+            if let (true, Look::Pieces(new), Look::Pieces(old), Some(_)) = (same_place, &p.look, &before, visible) {
+                new.changes(old, |p| piece_drawn(p, &inner, drawn, self.scale), self.region);
+            } else if look_changed || !same_place {
                 self.region.add(old.2);
                 self.region.add(drawn);
             }
@@ -394,6 +408,16 @@ impl<'a> Update<'a> {
         drop(p);
         self.withdraw_inside(t, node);
     }
+}
+
+/// The pixels of a piece, of the ones its picture is on.
+fn piece_drawn(p: &Piece, around: &Around, visible: Rect, scale: f32) -> Option<Rect> {
+    let own = around.piece(p)?;
+    let visible = own.visible(&[], scale)?.and(&visible)?;
+    // Its letters may be taller than the line they are in.
+    let more = if matches!(p.look, Look::Text(..)) { p.place[3].min(40.0) / 3.0 } else { 0.0 };
+    let r = pixels([-more, -more, p.place[2] + more * 2.0, p.place[3] + more * 2.0], own.at, scale);
+    r.round_out().and(&visible)
 }
 
 /// What the elements of a tree that is going away were painted on.
@@ -529,7 +553,25 @@ impl<'a> Painter<'a> {
             }
             Look::Picture(p) => self.picture(p, &area, visible, alpha),
             Look::Curve(c) => self.curve(c, size, &area, visible, alpha),
+            Look::Pieces(all) => all.iter().for_each(|p| self.piece(p, around, visible)),
             Look::None | Look::Clip(_) | Look::Fade(_) => {}
+        }
+    }
+
+    fn piece(&mut self, p: &Piece, around: &Around, visible: Rect) {
+        let Some(seen) = piece_drawn(p, around, visible, self.scale) else { return };
+        let Some(own) = around.piece(p).filter(|o| o.alpha > 0.01 && self.sheet.touches(&seen)) else { return };
+        let Some(visible) = own.visible(&self.rounds[..own.rounds], self.scale).and_then(|v| v.and(&visible)) else {
+            return;
+        };
+        match &p.look {
+            // It is cut only by what it is in.
+            Look::Text(placed, inks) => {
+                let at = own.at.map(|v| v * self.scale);
+                let part = |[x0, x1]: [f32; 2]| [round(x0 + at[0]) as i32, round(x1 + at[0]) as i32];
+                placed.draw(self.sheet, at, visible, &self.rounds[..own.rounds], inks, own.alpha, part);
+            }
+            look => self.look(look, &own, [p.place[2], p.place[3]], visible),
         }
     }
 
