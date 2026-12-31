@@ -56,10 +56,16 @@ pub fn ask(request: Request, done: impl FnOnce(Vec<String>) + 'static) {
 
 /// The same, here and now: for a thread that can wait for the person.
 pub fn wait(request: &Request) -> Vec<String> {
+    shown(request).unwrap_or_default()
+}
+
+/// The same; None when there is nothing to show a dialog with, neither the
+/// desktop's portal nor one of the programs that do.
+pub fn shown(request: &Request) -> Option<Vec<String>> {
     #[cfg(target_os = "linux")]
-    let chosen = portal(request).unwrap_or_else(|| fallback(request));
+    let chosen = portal(request).or_else(|| fallback(request));
     #[cfg(windows)]
-    let chosen = windows_dialog(request);
+    let chosen = Some(windows_dialog(request));
     chosen
 }
 
@@ -120,9 +126,9 @@ fn portal(request: &Request) -> Option<Vec<String>> {
     Some(chosen_paths(&uris, request.save_name.is_some(), crate::desktop::portal::local_path))
 }
 
-/// zenity, else kdialog.
+/// zenity, else kdialog; None without either.
 #[cfg(target_os = "linux")]
-fn fallback(request: &Request) -> Vec<String> {
+fn fallback(request: &Request) -> Option<Vec<String>> {
     let patterns: Vec<String> = request.filters.iter().map(|(_, p)| p.join(" ")).collect();
     let mut zenity = Command::new("zenity");
     zenity.args(["--file-selection", "--title", &request.title]);
@@ -160,10 +166,9 @@ fn fallback(request: &Request) -> Vec<String> {
             kdialog.args(["--getopenfilename", start, &filter]);
         }
         kdialog.output().ok()
-    });
-    out.filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
-        .unwrap_or_default()
+    })?;
+    let chosen = if out.status.success() { out.stdout } else { Vec::new() };
+    Some(String::from_utf8_lossy(&chosen).lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
 }
 
 /// The filter of a dialog on Windows: "*.m3u8;*.m3u" (the patterns as one).
